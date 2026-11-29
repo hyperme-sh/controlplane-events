@@ -8,9 +8,9 @@ on:
         type: string
         required: true
       digest:
-        description: Exact qualified OCI manifest digest
+        description: Optional expected OCI manifest digest (verification only)
         type: string
-        required: true
+        required: false
       qualification_run:
         description: Successful main Events TEST runtime publication run
         type: string
@@ -39,13 +39,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-          DIGEST: ${{ inputs.digest }}
+          EXPECTED_DIGEST: ${{ inputs.digest }}
           QUALIFICATION_RUN: ${{ inputs.qualification_run }}
           ADMISSION_RUN: ${{ inputs.admission_run }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$VERSION" =~ ^v0\.1\.(0|[1-9][0-9]*)$ && "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$VERSION" =~ ^v0\.1\.(0|[1-9][0-9]*)$ ]]
           [[ "$QUALIFICATION_RUN" =~ ^[1-9][0-9]*$ && "$ADMISSION_RUN" =~ ^[1-9][0-9]*$ ]]
           repo="ghcr.io/${GITHUB_REPOSITORY,,}/runtime"
           revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION" --jq .sha)
@@ -71,12 +71,20 @@ jobs:
             jq -ers '.[] | .jobs[] | select(.name == "package" and .conclusion == "success" and
               any(.steps[]; .name == "Publish qualified current main to moving TEST" and .conclusion == "success")) | .id')
           [[ "$job" =~ ^[1-9][0-9]*$ ]]
-          gh run view "$QUALIFICATION_RUN" --repo "$GITHUB_REPOSITORY" --job "$job" \
+          digest=$(gh run view "$QUALIFICATION_RUN" --repo "$GITHUB_REPOSITORY" --job "$job" \
             --attempt "$qualification_attempt" --log |
             sed -nE 's/^.*(\{"published":.*\})\r?$/\1/p' |
-            jq -es --arg repo "$repo" --arg revision "$revision" --arg digest "$DIGEST" '
-              length == 1 and .[0].published == ($repo + ":test") and .[0].revision == $revision
-              and (.[0].registry_digests | index($repo + "@" + $digest) != null)' >/dev/null
+            jq -ers --arg repo "$repo" --arg revision "$revision" '
+              select(length == 1) | .[0] |
+              select(.published == ($repo + ":test") and .revision == $revision) |
+              [.registry_digests[] | select(startswith($repo + "@"))
+                | split("@")[1] | select(test("^sha256:[a-f0-9]{64}$"))] |
+              select(length == 1) | .[0]
+            ')
+          if [[ -n "$EXPECTED_DIGEST" && "$EXPECTED_DIGEST" != "$digest" ]]; then
+            echo 'Supplied digest differs from the qualified Events manifest' >&2
+            exit 1
+          fi
 
           export DOCKER_CONFIG
           DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/events-stable-registry.XXXXXX")
@@ -85,7 +93,7 @@ jobs:
           manifest_digest() {
             docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er .digest
           }
-          source="$repo@$DIGEST"
+          source="$repo@$digest"
           docker buildx imagetools inspect "$source" --format '{{json .Image}}' | jq -e \
             --arg revision "$revision" --arg version "${VERSION#v}" --arg wheel "$wheel" '
               .config.Labels["org.opencontainers.image.revision"] == $revision and
@@ -93,7 +101,7 @@ jobs:
               .config.Labels["io.hyperme.events.wheel-sha256"] == $wheel' >/dev/null
           target="$repo:$VERSION"
           if docker manifest inspect "$target" >/dev/null 2>"$DOCKER_CONFIG/lookup.err"; then
-            test "$(manifest_digest "$target")" = "$DIGEST"
+            test "$(manifest_digest "$target")" = "$digest"
           elif [[ "$(cat "$DOCKER_CONFIG/lookup.err")" == "no such manifest: $target" ||
                     "$(cat "$DOCKER_CONFIG/lookup.err")" == "manifest unknown" ]]; then
             docker buildx imagetools create --prefer-index=false --tag "$target" "$source"
@@ -101,6 +109,6 @@ jobs:
             cat "$DOCKER_CONFIG/lookup.err" >&2
             exit 1
           fi
-          test "$(manifest_digest "$target")" = "$DIGEST"
-          jq -cn --arg version "$VERSION" --arg revision "$revision" --arg digest "$DIGEST" \
+          test "$(manifest_digest "$target")" = "$digest"
+          jq -cn --arg version "$VERSION" --arg revision "$revision" --arg digest "$digest" \
             '{version:$version,revision:$revision,digest:$digest}' | tee -a "$GITHUB_STEP_SUMMARY"
