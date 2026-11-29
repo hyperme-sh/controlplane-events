@@ -32,7 +32,10 @@ if name == "gh":
     if args[0] == "run":
         row = {"published": registry + ":test", "revision": revision,
                "registry_digests": [registry + "@" + (digest if change != "digest" else "sha256:" + "d" * 64)]}
-        print("package\tPublish\t2026-11-25T16:00:00.000Z " + json.dumps(row))
+        if change == "ambiguous":
+            row["registry_digests"].append(registry + "@sha256:" + "a" * 64)
+        if change != "missing":
+            print("package\tPublish\t2026-11-25T16:00:00.000Z " + json.dumps(row))
     elif "/commits/" in args[1]:
         print(revision)
     elif "/contents/" in args[1]:
@@ -69,7 +72,7 @@ else:
 '''
 
 
-@pytest.mark.parametrize("change", ["", "same-existing", "admission", "revision", "digest", "wheel", "existing"])
+@pytest.mark.parametrize("change", ["", "omitted", "same-existing", "admission", "revision", "digest", "ambiguous", "missing", "wheel", "existing"])
 def test_stable_publisher_binds_the_exact_qualified_image(tmp_path, change):
     script = dedent(WORKFLOW.read_text().split("        run: |\n", 1)[1])
     for command in ("gh", "docker"):
@@ -82,11 +85,12 @@ def test_stable_publisher_binds_the_exact_qualified_image(tmp_path, change):
                GITHUB_REPOSITORY="hyperme-sh/controlplane-events", GITHUB_ACTOR="fixture",
                GH_TOKEN="test-token", VERSION="v0.1.1", DIGEST=digest, QUALIFICATION_RUN="72", ADMISSION_RUN="71",
                GITHUB_STEP_SUMMARY=str(summary), COPIED=str(copied), CHANGE=change)
+    env["EXPECTED_DIGEST"] = "" if change == "omitted" else digest
     result = subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, text=True, capture_output=True, timeout=10)
-    if change in {"", "same-existing"}:
+    if change in {"", "omitted", "same-existing"}:
         assert result.returncode == 0, result.stderr
         assert json.loads(summary.read_text()) == {"version": "v0.1.1", "revision": "a" * 40, "digest": digest}
-        assert copied.exists() is (change == "")
+        assert copied.exists() is (change != "same-existing")
     else:
         assert result.returncode != 0
         assert not copied.exists() and not summary.exists()
