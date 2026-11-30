@@ -1,4 +1,5 @@
 """Run the stable OCI action using only local GitHub and registry fixtures."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -59,13 +60,18 @@ elif args[:2] == ["manifest", "inspect"]:
     if change not in {"existing", "same-existing"}:
         print("manifest unknown", file=sys.stderr)
         sys.exit(1)
-elif args[:3] == ["buildx", "imagetools", "create"]:
-    assert args[3:] == ["--prefer-index=false", "--tag", registry + ":" + version, registry + "@" + digest]
-    Path(os.environ["COPIED"]).touch()
-elif args[-1] == "{{json .Image}}":
-    print(json.dumps({"config": {"Labels": {"org.opencontainers.image.revision": revision,
-           "org.opencontainers.image.version": version[1:],
-           "io.hyperme.events.wheel-sha256": "c" * 64 if change == "wheel" else wheel}}}))
+elif name == "skopeo":
+    if args[0] == "copy" and args[-1].startswith("dir:"):
+        assert args[-2] in {"docker://" + registry + ":sha-" + revision, "docker://" + registry + ":" + version}
+        (Path(args[-1][4:]) / "manifest.json").write_bytes(b"qualified registry manifest")
+    elif args[0] == "copy":
+        assert args[-1] == "docker://" + registry + ":" + version
+        Path(os.environ["COPIED"]).touch()
+    else:
+        assert args[4:6] == ["inspect", "--config"]
+        print(json.dumps({"config": {"Labels": {"org.opencontainers.image.revision": revision,
+               "org.opencontainers.image.version": version[1:],
+               "io.hyperme.events.wheel-sha256": "c" * 64 if change == "wheel" else wheel}}}))
 else:
     assert args[-1] == "{{json .Manifest}}"
     print(json.dumps({"digest": "sha256:" + "e" * 64 if change == "existing" else digest}))
@@ -75,12 +81,12 @@ else:
 @pytest.mark.parametrize("change", ["", "omitted", "same-existing", "admission", "revision", "digest", "ambiguous", "missing", "wheel", "existing"])
 def test_stable_publisher_binds_the_exact_qualified_image(tmp_path, change):
     script = dedent(WORKFLOW.read_text().split("        run: |\n", 1)[1])
-    for command in ("gh", "docker"):
+    for command in ("gh", "docker", "skopeo"):
         fixture = tmp_path / command
         fixture.write_text(f"#!{sys.executable}\n{MOCK}")
         fixture.chmod(0o700)
     summary, copied = tmp_path / "summary", tmp_path / "copied"
-    digest = "sha256:" + "f" * 64
+    digest = "sha256:" + hashlib.sha256(b"qualified registry manifest").hexdigest()
     env = dict(os.environ, PATH=str(tmp_path) + os.pathsep + os.environ["PATH"], RUNNER_TEMP=str(tmp_path),
                GITHUB_REPOSITORY="hyperme-sh/controlplane-events", GITHUB_ACTOR="fixture",
                GH_TOKEN="test-token", VERSION="v0.1.1", DIGEST=digest, QUALIFICATION_RUN="72", ADMISSION_RUN="71",

@@ -79,6 +79,11 @@ jobs:
           unset GHCR_TOKEN
           image_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image_id"])' "$RELEASE_ARTIFACT_DIR/image.json")
           python3 scripts/publish_container.py --revision "$GITHUB_SHA" --image-id "$image_id" --channel test --publish
+          repository=ghcr.io/hyperme-sh/controlplane-events/runtime
+          candidate="$repository:sha-$GITHUB_SHA"
+          docker buildx imagetools create --prefer-index=false --tag "$candidate" "$repository:test"
+          test "$(docker buildx imagetools inspect "$candidate" --format '{{.Manifest.Digest}}')" = \
+            "$(docker buildx imagetools inspect "$repository:test" --format '{{.Manifest.Digest}}')"
       - name: Review retained registry versions after publication
         env:
           GITHUB_TOKEN: ${{ github.token }}
