@@ -97,6 +97,10 @@ def test_sustained_envelope_is_separate_from_the_legacy_protocol():
 
     validate_event_payload("aiuditor.envelope.recorded.v1", legacy)
     validate_event_payload("aiuditor.envelope.recorded.v2", sustained)
+    validate_event_payload(
+        "aiuditor.envelope.recorded.v2",
+        {**sustained, "measurement": {**measurement, "image_digest": "ghcr.io/example/runtime:test"}},
+    )
     with pytest.raises(ValidationError):
         validate_event_payload("aiuditor.envelope.recorded.v1", sustained)
     with pytest.raises(ValidationError):
@@ -136,6 +140,10 @@ def test_sustained_series_validates_summary_excluding_warmup():
         "measurement_summary": summary,
     }
     validate_event_payload("aiuditor.envelope.recorded.v3", event)
+    validate_event_payload(
+        "aiuditor.envelope.recorded.v3",
+        {**event, "measurement": {**measurement, "image_digest": "ghcr.io/example/runtime:test"}},
+    )
     with pytest.raises(ValidationError):
         validate_event_payload("aiuditor.envelope.recorded.v2", event)
     for change in (
