@@ -407,3 +407,9 @@ retry count across worker restarts; these are not cumulative counters. No-progre
 attempts, missing samples and permanent failures cannot report success. Existing
 outbox/inbox transactions retain stable IDs and committed-event deduplication.
 No runtime binding is activated by installing this package.
+
+## Container image selection
+
+Container builds and CI select images by version or channel tag. CI checks
+Dockerfiles, Compose files, and workflow image declarations for digest selectors.
+A resolved digest may be recorded as provenance.

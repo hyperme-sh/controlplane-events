@@ -1,5 +1,5 @@
 # Context is prepared from exact tested wheel bytes; no private fetch or credential.
-FROM python:3.13-slim-bookworm@sha256:281d39ff02e3b389401586134ff9e6572954687822a58055ec07a60ded4e0b7f AS builder
+FROM python:3.13-slim-bookworm AS builder
 WORKDIR /app
 RUN python -m venv /app/.venv
 COPY requirements.txt /opt/requirements.txt
@@ -11,7 +11,7 @@ RUN /app/.venv/bin/python -I /opt/prepare_notices.py /opt/notices /opt/license-s
 COPY owner-migrations /opt/events-owner/owner-migrations
 RUN /app/.venv/bin/python -c "import pathlib,shutil; p=pathlib.Path('/opt/events-owner/owner-migrations'); target=pathlib.Path('/app/.venv/lib/python3.13/site-packages/controlplane_events'); shutil.copy2(p/'migrate.py',target/'migrate.py'); shutil.copytree(p/'migrations',target/'migrations',dirs_exist_ok=True)"
 RUN --network=none /app/.venv/bin/python -c "import controlplane_events.http_inbox"
-FROM python:3.13-slim-bookworm@sha256:281d39ff02e3b389401586134ff9e6572954687822a58055ec07a60ded4e0b7f
+FROM python:3.13-slim-bookworm
 WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY --from=builder /opt/notices /usr/share/doc/controlplane-events/third-party
