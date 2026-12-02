@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import sys
 
 
@@ -17,7 +18,7 @@ MAINTENANCE_MODULES = frozenset({
 })
 
 
-def launch_arguments(argv):
+def select_command(argv):
     if not argv or argv[0] not in {"python", "/app/.venv/bin/python", sys.executable}:
         raise ValueError("Expected the Events image interpreter")
     args = argv[1:]
@@ -29,9 +30,9 @@ def launch_arguments(argv):
         port = int(args[-1])
         if not 1 <= port <= 65535:
             raise ValueError("Invalid Events inbox port")
-        return [sys.executable, "-I", *INBOX_ARGS, str(port)]
+        return "uvicorn", [str(port)]
     if len(args) >= 2 and args[0] == "-m" and args[1] in MAINTENANCE_MODULES:
-        return [sys.executable, "-I", "-m", args[1], *args[2:]]
+        return args[1], args[2:]
     raise ValueError("Expected an Events owner command")
 
 
@@ -71,13 +72,30 @@ def verify(url):
 
 
 def main():
-    command = launch_arguments(sys.argv[1:])
+    module, args = select_command(sys.argv[1:])
     if os.environ.get('DATABASE_URL_FILE'):
         os.environ['DATABASE_URL']=Path(os.environ['DATABASE_URL_FILE']).read_text().strip()
     url=os.environ.get('DATABASE_URL','').strip()
     if not url:raise ValueError('DATABASE_URL is required')
     verify(url)
-    os.execv(sys.executable, command)
+    if module == "uvicorn":
+        import uvicorn
+
+        uvicorn.run(
+            "controlplane_events.http_inbox:create_app",
+            factory=True, host="0.0.0.0", port=int(args[0]),
+        )
+        return
+
+    original_args = sys.argv
+    sys.argv = [module, *args]
+    try:
+        if module == "controlplane_events.migrate":
+            runpy.run_module("controlplane_events.migrate", run_name="__main__", alter_sys=True)
+        else:
+            runpy.run_module("controlplane_events.test_cleanup", run_name="__main__", alter_sys=True)
+    finally:
+        sys.argv = original_args
 
 
 if __name__=='__main__':

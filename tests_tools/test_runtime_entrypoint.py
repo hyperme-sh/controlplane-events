@@ -15,16 +15,16 @@ SPEC.loader.exec_module(entrypoint)
 def test_runtime_uses_image_interpreter_for_the_checked_in_default_command():
     dockerfile = (ROOT / "Dockerfile").read_text()
     command = json.loads(next(line.split(" ", 1)[1] for line in dockerfile.splitlines() if line.startswith("CMD ")))
-    expected = [sys.executable, "-I", *command[1:]]
-    assert entrypoint.launch_arguments(command) == expected
-    assert entrypoint.launch_arguments(["python", *command[1:]]) == expected
-    assert entrypoint.launch_arguments([sys.executable, "-I", *command[1:]]) == expected
+    expected = ("uvicorn", ["8000"])
+    assert entrypoint.select_command(command) == expected
+    assert entrypoint.select_command(["python", *command[1:]]) == expected
+    assert entrypoint.select_command([sys.executable, "-I", *command[1:]]) == expected
 
 
 @pytest.mark.parametrize("module", ["controlplane_events.migrate", "controlplane_events.test_cleanup"])
 def test_runtime_preserves_owner_maintenance_arguments(module):
     args = ["-m", module, "--database-url-file", "/run/secrets/owner-db"]
-    assert entrypoint.launch_arguments(["python", *args]) == [sys.executable, "-I", *args]
+    assert entrypoint.select_command(["python", *args]) == (module, args[2:])
 
 
 @pytest.mark.parametrize("args", [
@@ -41,3 +41,23 @@ def test_runtime_refuses_other_commands_before_reading_configuration(monkeypatch
     monkeypatch.setattr(sys, "argv", ["entrypoint.py", *args])
     with pytest.raises(ValueError, match="Events"):
         entrypoint.main()
+
+
+
+def test_runtime_verifies_before_starting_the_fixed_inbox(monkeypatch):
+    import uvicorn
+
+    calls = []
+    monkeypatch.delenv("DATABASE_URL_FILE", raising=False)
+    monkeypatch.setenv("DATABASE_URL", "unit-fixture")
+    monkeypatch.setattr(entrypoint, "verify", lambda url: calls.append(("verify", url)))
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: calls.append(("serve", app, kwargs)))
+    monkeypatch.setattr(sys, "argv", ["entrypoint.py", "python", *entrypoint.INBOX_ARGS, "8001"])
+
+    entrypoint.main()
+
+    assert calls == [
+        ("verify", "unit-fixture"),
+        ("serve", "controlplane_events.http_inbox:create_app",
+         {"host": "0.0.0.0", "port": 8001, "factory": True}),
+    ]
