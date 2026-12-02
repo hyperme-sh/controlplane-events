@@ -9,9 +9,12 @@ from pathlib import Path, PurePosixPath
 import re
 import zipfile
 
+from container_audit import open_regular_artifact, workspace_artifact_path
+
 
 def snapshot(wheel):
-    raw = Path(wheel).read_bytes()
+    with open_regular_artifact(wheel) as source:
+        raw = source.read()
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         names = archive.namelist()
         if len(names) != len(set(names)) or any('..' in PurePosixPath(n).parts or n.startswith('/') for n in names):
@@ -59,7 +62,8 @@ if __name__ == '__main__':
     parser.add_argument('wheel', type=Path)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
+    output = Path(workspace_artifact_path(args.output))
     contract, evidence = snapshot(args.wheel)
-    args.output.mkdir(parents=True, exist_ok=False)
-    (args.output/'contract.json').write_bytes(contract)
-    (args.output/'evidence.json').write_text(json.dumps(evidence, indent=2, sort_keys=True)+'\n')
+    output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    (output/'contract.json').write_bytes(contract)
+    (output/'evidence.json').write_text(json.dumps(evidence, indent=2, sort_keys=True)+'\n')

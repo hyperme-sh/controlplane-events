@@ -1,10 +1,13 @@
 """Static checks for neutral owner modules and all saved runtime-image layers."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import importlib.metadata
 import json
+import os
 from pathlib import Path, PurePosixPath
 import re
+import stat
 import tarfile
 import zipfile
 import sys
@@ -14,6 +17,38 @@ def is_wheel_excluded(name):
 
 OWNERS = ('api/', 'controlplane_events/')
 FORBIDDEN = re.compile(r'(^|/)(stripe|controlplane_billing|payment_service)([/.\-]|$)|^api/[^\n]*(billing|payment|stripe)', re.I)
+
+
+def workspace_artifact_path(path):
+    """Accept canonical paths strictly inside the caller's artifact workspace."""
+    workspace = os.path.realpath(os.getcwd()) + os.sep
+    resolved = os.path.realpath(path)
+    if not resolved.startswith(workspace):
+        raise ValueError('Artifact path leaves the working directory')
+    if resolved != os.path.abspath(path):
+        raise ValueError('Expected an artifact path without directory or file links')
+    return resolved
+
+
+@contextmanager
+def open_regular_artifact(path):
+    """Open an artifact without following its final link or blocking on a pipe."""
+    resolved = workspace_artifact_path(path)
+    fd = os.open(resolved, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError('Expected a regular artifact file')
+        with os.fdopen(fd, 'rb', closefd=False) as stream:
+            yield stream
+    finally:
+        os.close(fd)
+
+
+def regular_tar_member(archive, name):
+    member = archive.getmember(name)
+    if not member.isfile():
+        raise ValueError('Expected a regular saved-image member')
+    return archive.extractfile(member)
 
 
 def check_member(name, data):
@@ -37,18 +72,21 @@ def wheels(directory):
 
 
 def layers(archive, destination):
-    with tarfile.open(archive) as outer:
-        manifest = json.load(outer.extractfile('manifest.json'))
+    destination = Path(workspace_artifact_path(destination))
+    with open_regular_artifact(archive) as source, tarfile.open(fileobj=source) as outer:
+        with regular_tar_member(outer, 'manifest.json') as member:
+            manifest = json.load(member)
         if len(manifest) != 1:
             raise ValueError('Expected one saved image')
-        config = json.load(outer.extractfile(manifest[0]['Config']))
+        with regular_tar_member(outer, manifest[0]['Config']) as member:
+            config = json.load(member)
         if config.get('config', {}).get('User') != '65532:65532':
             raise ValueError('Runtime must be unprivileged')
-        destination.mkdir(parents=True, exist_ok=False)
+        destination.mkdir(mode=0o700, parents=True, exist_ok=False)
         for index, name in enumerate(manifest[0]['Layers']):
             target = destination / str(index)
             target.mkdir()
-            with tarfile.open(fileobj=outer.extractfile(name)) as layer:
+            with regular_tar_member(outer, name) as member_file, tarfile.open(fileobj=member_file) as layer:
                 for member in layer:
                     path = PurePosixPath(member.name)
                     if path.is_absolute() or '..' in path.parts:

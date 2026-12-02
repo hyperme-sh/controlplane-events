@@ -4,13 +4,17 @@ from pathlib import Path, PurePosixPath
 import sys
 import tarfile
 
+from container_audit import open_regular_artifact, regular_tar_member, workspace_artifact_path
+
 def unpack_image(archive, destination, *, enforce_user=True):
-    destination.mkdir(parents=True, exist_ok=True)
+    destination = Path(workspace_artifact_path(destination))
     # Inspect every final-image layer, including deleted lower-layer files.
-    with tarfile.open(archive) as outer:
-        manifest=json.load(outer.extractfile('manifest.json'))
+    with open_regular_artifact(archive) as source, tarfile.open(fileobj=source) as outer:
+        with regular_tar_member(outer, 'manifest.json') as member:
+            manifest = json.load(member)
         if len(manifest)!=1:raise ValueError('Expected one saved image')
-        config=json.load(outer.extractfile(manifest[0]['Config']))
+        with regular_tar_member(outer, manifest[0]['Config']) as member:
+            config = json.load(member)
         if enforce_user and config.get('config',{}).get('User')!='65532:65532':raise ValueError('Runtime must be unprivileged')
         configured_names = []
         for variable in config.get('config', {}).get('Env', []):
@@ -19,9 +23,10 @@ def unpack_image(archive, destination, *, enforce_user=True):
                 configured_names.append(key)
                 if enforce_user:
                     raise ValueError('Image must not inherit routing or credential configuration')
+        destination.mkdir(mode=0o700, parents=True, exist_ok=False)
         for i,name in enumerate(manifest[0]['Layers']):
             target=destination/str(i);target.mkdir(parents=True)
-            with tarfile.open(fileobj=outer.extractfile(name)) as layer:
+            with regular_tar_member(outer, name) as member_file, tarfile.open(fileobj=member_file) as layer:
                 members=[]
                 for member in layer:
                     path=PurePosixPath(member.name)

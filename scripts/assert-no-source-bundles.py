@@ -4,13 +4,16 @@ from pathlib import PurePosixPath
 import sys
 import tarfile
 
-with tarfile.open(sys.argv[1]) as image:
-    manifests = json.load(image.extractfile('manifest.json'))
+from container_audit import open_regular_artifact, regular_tar_member
+
+with open_regular_artifact(sys.argv[1]) as source, tarfile.open(fileobj=source) as image:
+    with regular_tar_member(image, 'manifest.json') as member:
+        manifests = json.load(member)
     if len(manifests) != 1:
         raise ValueError('Expected one qualified image')
     layers = manifests[0]['Layers']
     for name in layers:
-        with tarfile.open(fileobj=image.extractfile(name)) as layer:
+        with regular_tar_member(image, name) as member_file, tarfile.open(fileobj=member_file) as layer:
             for member in layer:
                 parts = PurePosixPath(member.name).parts
                 if parts[:3] == ('usr', 'share', 'doc') and len(parts) >= 5:
