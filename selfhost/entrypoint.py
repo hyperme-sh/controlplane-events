@@ -1,10 +1,47 @@
 """Read-only owner receipt guard before the real events entrypoint."""
 import hashlib
+from ipaddress import IPv4Address
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import sys
+
+
+INBOX_ARGS = (
+    "-m", "uvicorn", "controlplane_events.http_inbox:create_app",
+    "--factory", "--host",
+)
+MAINTENANCE_MODULES = frozenset({
+    "controlplane_events.migrate",
+    "controlplane_events.test_cleanup",
+})
+
+
+def select_command(argv):
+    if not argv or argv[0] not in {"python", "/app/.venv/bin/python", sys.executable}:
+        raise ValueError("Expected the Events image interpreter")
+    args = argv[1:]
+    if args[:1] == ["-I"]:
+        args = args[1:]
+    if args[:2] == list(INBOX_ARGS[:2]):
+        if (
+            tuple(args[:-3]) != INBOX_ARGS or args[-2] != "--port"
+            or not re.fullmatch(r"[0-9]{1,5}", args[-1])
+        ):
+            raise ValueError("Expected the documented Events inbox command")
+        port = int(args[-1])
+        if not 1 <= port <= 65535:
+            raise ValueError("Invalid Events inbox port")
+        try:
+            host = IPv4Address(args[-3])
+        except ValueError as exc:
+            raise ValueError("Invalid Events inbox address") from exc
+        return "uvicorn", [str(host), str(port)]
+    if len(args) >= 2 and args[0] == "-m" and args[1] in MAINTENANCE_MODULES:
+        return args[1], args[2:]
+    raise ValueError("Expected an Events owner command")
 
 
 def verify(url):
@@ -43,12 +80,30 @@ def verify(url):
 
 
 def main():
+    module, args = select_command(sys.argv[1:])
     if os.environ.get('DATABASE_URL_FILE'):
         os.environ['DATABASE_URL']=Path(os.environ['DATABASE_URL_FILE']).read_text().strip()
     url=os.environ.get('DATABASE_URL','').strip()
     if not url:raise ValueError('DATABASE_URL is required')
     verify(url)
-    os.execvp(sys.argv[1],sys.argv[1:])
+    if module == "uvicorn":
+        import uvicorn
+
+        uvicorn.run(
+            "controlplane_events.http_inbox:create_app",
+            factory=True, host=args[0], port=int(args[1]),
+        )
+        return
+
+    original_args = sys.argv
+    sys.argv = [module, *args]
+    try:
+        if module == "controlplane_events.migrate":
+            runpy.run_module("controlplane_events.migrate", run_name="__main__", alter_sys=True)
+        else:
+            runpy.run_module("controlplane_events.test_cleanup", run_name="__main__", alter_sys=True)
+    finally:
+        sys.argv = original_args
 
 
 if __name__=='__main__':
