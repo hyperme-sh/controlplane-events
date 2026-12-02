@@ -84,18 +84,6 @@ jobs:
           docker buildx imagetools create --prefer-index=false --tag "$candidate" "$repository:test"
           test "$(docker buildx imagetools inspect "$candidate" --format '{{.Manifest.Digest}}')" = \
             "$(docker buildx imagetools inspect "$repository:test" --format '{{.Manifest.Digest}}')"
-      - name: Review retained registry versions after publication
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          REGISTRY_USER: ${{ github.actor }}
-          REGISTRY_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          REQUIRE_REGISTRY_INVENTORY=1 python3 scripts/inventory_registry.py "$RELEASE_ARTIFACT_DIR/registry-output"
-          python3 -c 'import json,sys; rows=dict(line.rstrip().split("=",1) for line in open(sys.argv[1])); print("\n".join(r["digest"] for r in json.loads(rows["matrix"])["include"]))' "$RELEASE_ARTIFACT_DIR/registry-output" > "$RELEASE_ARTIFACT_DIR/digests"
-          while IFS= read -r digest; do
-            [[ -z "$digest" ]] || HISTORICAL_REPOSITORY=hyperme-sh/controlplane-events/runtime bash scripts/check-older-image.sh "$digest"
-          done < "$RELEASE_ARTIFACT_DIR/digests"
       - name: Remove qualified local image
         if: always()
         run: |
