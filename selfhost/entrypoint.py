@@ -1,5 +1,6 @@
 """Read-only owner receipt guard before the real events entrypoint."""
 import hashlib
+from ipaddress import IPv4Address
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import sys
 
 INBOX_ARGS = (
     "-m", "uvicorn", "controlplane_events.http_inbox:create_app",
-    "--factory", "--host", "0.0.0.0", "--port",
+    "--factory", "--host",
 )
 MAINTENANCE_MODULES = frozenset({
     "controlplane_events.migrate",
@@ -25,12 +26,15 @@ def select_command(argv):
     if args[:1] == ["-I"]:
         args = args[1:]
     if args[:2] == list(INBOX_ARGS[:2]):
-        if tuple(args[:-1]) != INBOX_ARGS or not re.fullmatch(r"[0-9]{1,5}", args[-1]):
+        if (
+            tuple(args[:-3]) != INBOX_ARGS or args[-2] != "--port"
+            or not re.fullmatch(r"[0-9]{1,5}", args[-1])
+        ):
             raise ValueError("Expected the documented Events inbox command")
         port = int(args[-1])
         if not 1 <= port <= 65535:
             raise ValueError("Invalid Events inbox port")
-        return "uvicorn", [str(port)]
+        return "uvicorn", [str(IPv4Address(args[-3])), str(port)]
     if len(args) >= 2 and args[0] == "-m" and args[1] in MAINTENANCE_MODULES:
         return args[1], args[2:]
     raise ValueError("Expected an Events owner command")
@@ -83,7 +87,7 @@ def main():
 
         uvicorn.run(
             "controlplane_events.http_inbox:create_app",
-            factory=True, host="0.0.0.0", port=int(args[0]),
+            factory=True, host=args[0], port=int(args[1]),
         )
         return
 

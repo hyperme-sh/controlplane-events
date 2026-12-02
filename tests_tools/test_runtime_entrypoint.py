@@ -15,7 +15,7 @@ SPEC.loader.exec_module(entrypoint)
 def test_runtime_uses_image_interpreter_for_the_checked_in_default_command():
     dockerfile = (ROOT / "Dockerfile").read_text()
     command = json.loads(next(line.split(" ", 1)[1] for line in dockerfile.splitlines() if line.startswith("CMD ")))
-    expected = ("uvicorn", ["8000"])
+    expected = ("uvicorn", ["0.0.0.0", "8000"])
     assert entrypoint.select_command(command) == expected
     assert entrypoint.select_command(["python", *command[1:]]) == expected
     assert entrypoint.select_command([sys.executable, "-I", *command[1:]]) == expected
@@ -30,8 +30,9 @@ def test_runtime_preserves_owner_maintenance_arguments(module):
 @pytest.mark.parametrize("args", [
     ["another-program"],
     ["python", "-m", "other_module"],
-    ["python", *entrypoint.INBOX_ARGS, "0"],
-    ["python", *entrypoint.INBOX_ARGS, "8000", "--reload"],
+    ["python", *entrypoint.INBOX_ARGS, "invalid-address", "--port", "8000"],
+    ["python", *entrypoint.INBOX_ARGS, "127.0.0.1", "--port", "0"],
+    ["python", *entrypoint.INBOX_ARGS, "127.0.0.1", "--port", "8000", "--reload"],
 ])
 def test_runtime_refuses_other_commands_before_reading_configuration(monkeypatch, args):
     def unexpected_verification(_):
@@ -39,7 +40,7 @@ def test_runtime_refuses_other_commands_before_reading_configuration(monkeypatch
 
     monkeypatch.setattr(entrypoint, "verify", unexpected_verification)
     monkeypatch.setattr(sys, "argv", ["entrypoint.py", *args])
-    with pytest.raises(ValueError, match="Events"):
+    with pytest.raises(ValueError, match="Events|IPv4"):
         entrypoint.main()
 
 
@@ -52,12 +53,12 @@ def test_runtime_verifies_before_starting_the_fixed_inbox(monkeypatch):
     monkeypatch.setenv("DATABASE_URL", "unit-fixture")
     monkeypatch.setattr(entrypoint, "verify", lambda url: calls.append(("verify", url)))
     monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: calls.append(("serve", app, kwargs)))
-    monkeypatch.setattr(sys, "argv", ["entrypoint.py", "python", *entrypoint.INBOX_ARGS, "8001"])
+    monkeypatch.setattr(sys, "argv", ["entrypoint.py", "python", *entrypoint.INBOX_ARGS, "127.0.0.1", "--port", "8001"])
 
     entrypoint.main()
 
     assert calls == [
         ("verify", "unit-fixture"),
         ("serve", "controlplane_events.http_inbox:create_app",
-         {"host": "0.0.0.0", "port": 8001, "factory": True}),
+         {"host": "127.0.0.1", "port": 8001, "factory": True}),
     ]

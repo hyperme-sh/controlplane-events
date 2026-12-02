@@ -14,7 +14,8 @@ receipt. It refuses public schemas, privileged roles and incomplete or divergent
 receipts. Supply DATABASE_URL_FILE and EVENT_PRODUCER_TOKENS_FILE as readable
 private mounts. The default process serves the [authenticated HTTP inbox](../docs/http-inbox.md)
 as UID 65532. The startup guard launches the inbox or the documented owner migration
-and TEST cleanup modules through the image interpreter. Terminate HTTPS at the
+and TEST cleanup modules through the image interpreter. The inbox command
+specifies an IPv4 bind address and port. Terminate HTTPS at the
 existing trusted edge; relays require HTTPS for
 nonloopback destinations. Set `EVENTS_HTTP_DB_CONNECTION_LIMIT` to the per-process
 PostgreSQL allowance when the deployment assigns one. The HTTP pool cannot
