@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 import re
 import zipfile
 
-from container_audit import open_regular_artifact
+from container_audit import open_regular_artifact, workspace_artifact_path
 
 
 def snapshot(wheel):
@@ -62,7 +62,8 @@ if __name__ == '__main__':
     parser.add_argument('wheel', type=Path)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
+    output = Path(workspace_artifact_path(args.output))
     contract, evidence = snapshot(args.wheel)
-    args.output.mkdir(parents=True, exist_ok=False)
-    (args.output/'contract.json').write_bytes(contract)
-    (args.output/'evidence.json').write_text(json.dumps(evidence, indent=2, sort_keys=True)+'\n')
+    output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    (output/'contract.json').write_bytes(contract)
+    (output/'evidence.json').write_text(json.dumps(evidence, indent=2, sort_keys=True)+'\n')

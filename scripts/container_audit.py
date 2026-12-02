@@ -19,10 +19,22 @@ OWNERS = ('api/', 'controlplane_events/')
 FORBIDDEN = re.compile(r'(^|/)(stripe|controlplane_billing|payment_service)([/.\-]|$)|^api/[^\n]*(billing|payment|stripe)', re.I)
 
 
+def workspace_artifact_path(path):
+    """Accept canonical paths strictly inside the caller's artifact workspace."""
+    workspace = os.path.realpath(os.getcwd()) + os.sep
+    resolved = os.path.realpath(path)
+    if not resolved.startswith(workspace):
+        raise ValueError('Artifact path leaves the working directory')
+    if resolved != os.path.abspath(path):
+        raise ValueError('Expected an artifact path without directory or file links')
+    return resolved
+
+
 @contextmanager
 def open_regular_artifact(path):
     """Open an artifact without following its final link or blocking on a pipe."""
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    resolved = workspace_artifact_path(path)
+    fd = os.open(resolved, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError('Expected a regular artifact file')
@@ -60,6 +72,7 @@ def wheels(directory):
 
 
 def layers(archive, destination):
+    destination = Path(workspace_artifact_path(destination))
     with open_regular_artifact(archive) as source, tarfile.open(fileobj=source) as outer:
         with regular_tar_member(outer, 'manifest.json') as member:
             manifest = json.load(member)

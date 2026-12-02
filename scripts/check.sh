@@ -11,7 +11,7 @@ uv run --frozen --extra http pytest -q --junitxml="$check_tmp/source.xml"
 uv run --frozen --extra http pytest -q tests_tools
 uv build --no-sources --out-dir "$check_tmp/dist"
 uv run --frozen --extra http python scripts/verify_wheel.py "$check_tmp/dist"
-uv run --frozen --extra http python scripts/export_release_contract.py "$check_tmp"/dist/*.whl --output "$check_tmp/contract"
+(cd "$check_tmp" && uv run --project "$root" --frozen --extra http python "$root/scripts/export_release_contract.py" dist/*.whl --output contract)
 # Historical qualification records bind their own immutable wheel bytes, not
 # every future source checkout. Release preparation may explicitly select a
 # candidate, which still must match this exact build or fail closed.
@@ -43,7 +43,7 @@ with tarfile.open(next((root / 'dist').glob('*.tar.gz'))) as archive:
 PYTHON
 uv build --wheel "$check_tmp"/sdist/* --no-sources --out-dir "$check_tmp/rebuilt"
 uv run --frozen --extra http python scripts/verify_wheel.py "$check_tmp/rebuilt"
-uv run --frozen --extra http python scripts/export_release_contract.py "$check_tmp"/rebuilt/*.whl --output "$check_tmp/rebuilt-contract"
+(cd "$check_tmp" && uv run --project "$root" --frozen --extra http python "$root/scripts/export_release_contract.py" rebuilt/*.whl --output rebuilt-contract)
 cmp "$check_tmp/contract/contract.json" "$check_tmp/rebuilt-contract/contract.json"
 write_installer_input "$check_tmp"/rebuilt/*.whl
 uv pip install --python "$check_tmp/venv/bin/python" --require-hashes --reinstall -r "$check_tmp/install.txt"

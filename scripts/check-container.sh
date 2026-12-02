@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+root=$PWD
 image=${1:?Qualified image required}
 scratch=$(mktemp -d "${RUNNER_TEMP:-/tmp}/events-image-review.XXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 docker save --output "$scratch/image.tar" "$image"
-python3 scripts/assert-no-source-bundles.py "$scratch/image.tar"
-python3 scripts/container_audit.py image "$scratch/image.tar" --output "$scratch/layers"
+(
+  cd "$scratch"
+  python3 "$root/scripts/assert-no-source-bundles.py" image.tar
+  python3 "$root/scripts/container_audit.py" image image.tar --output layers
+)
 # Scan every layer, including lower-layer files hidden by a later deletion.
 version=8.30.1
 archive="gitleaks_${version}_linux_x64.tar.gz"

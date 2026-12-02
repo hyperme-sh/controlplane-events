@@ -12,6 +12,11 @@ spec = importlib.util.spec_from_file_location('model_export', SCRIPTS / 'export_
 exporter = importlib.util.module_from_spec(spec);spec.loader.exec_module(exporter)
 
 
+@pytest.fixture(autouse=True)
+def artifact_workspace(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path.resolve())
+
+
 def wheel(tmp_path, version='0.2.0', change=None):
     files = {'controlplane_events/__init__.py': b'__all__ = ["Model"]\n', 'controlplane_events/model.py': b'class Model: pass\n',
              f'controlplane_events-{version}.dist-info/METADATA': f'Name: controlplane-events\nVersion: {version}\n'.encode()}
@@ -61,5 +66,5 @@ def test_bundled_schema_changes_are_part_of_contract(tmp_path):
 def test_wheel_input_requires_a_regular_file(tmp_path):
     link = tmp_path / 'selected.whl'
     link.symlink_to(wheel(tmp_path))
-    with pytest.raises(OSError):
+    with pytest.raises(ValueError, match='without directory or file links'):
         exporter.snapshot(link)

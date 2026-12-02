@@ -26,7 +26,8 @@ def add_file(archive, name, data):
 
 
 @pytest.fixture
-def saved_image(tmp_path):
+def saved_image(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path.resolve())
     layer = io.BytesIO()
     with tarfile.open(fileobj=layer, mode='w') as archive:
         add_file(archive, 'app/example.txt', b'data')
@@ -61,6 +62,16 @@ def test_image_audit_refuses_a_linked_archive(saved_image):
     link = saved_image.with_name('linked.tar')
     link.symlink_to(saved_image)
     output = saved_image.with_name('layers')
-    with pytest.raises(OSError):
+    with pytest.raises(ValueError, match='without directory or file links'):
         container_audit.layers(link, output)
     assert not output.exists()
+
+
+def test_image_audit_refuses_inputs_and_outputs_outside_its_workspace(saved_image, monkeypatch):
+    workspace = saved_image.with_name('workspace')
+    workspace.mkdir()
+    monkeypatch.chdir(workspace)
+    with pytest.raises(ValueError, match='leaves the working directory'):
+        container_audit.layers(saved_image, workspace / 'layers')
+    with pytest.raises(ValueError, match='leaves the working directory'):
+        container_audit.layers(workspace / 'image.tar', saved_image.with_name('layers'))

@@ -4,9 +4,10 @@ from pathlib import Path, PurePosixPath
 import sys
 import tarfile
 
-from container_audit import open_regular_artifact, regular_tar_member
+from container_audit import open_regular_artifact, regular_tar_member, workspace_artifact_path
 
 def unpack_image(archive, destination, *, enforce_user=True):
+    destination = Path(workspace_artifact_path(destination))
     # Inspect every final-image layer, including deleted lower-layer files.
     with open_regular_artifact(archive) as source, tarfile.open(fileobj=source) as outer:
         with regular_tar_member(outer, 'manifest.json') as member:
