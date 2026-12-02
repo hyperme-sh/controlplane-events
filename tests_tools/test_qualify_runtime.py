@@ -14,8 +14,15 @@ qualify_runtime = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(qualify_runtime)
 
 
-def test_inspect_local_image_resolves_tag_to_id_and_metadata(monkeypatch):
-    reference = 'events-runtime:preparation'
+@pytest.mark.parametrize('reference', [
+    'events-runtime:preparation',
+    'ghcr.io/hyperme-sh/controlplane-events/runtime:preparation-123-1',
+    'localhost:5000/events-runtime:preparation',
+    '[::1]:5000/events-runtime:preparation',
+    'registry.example/events-runtime@sha256:' + 'a' * 64,
+    'sha256:' + 'a' * 64,
+])
+def test_inspect_local_image_resolves_reference_to_id_and_metadata(monkeypatch, reference):
     image_id = 'sha256:' + 'a' * 64
     metadata = {'Id': image_id, 'Config': {'User': '65532:65532'}}
     call = Mock(return_value=json.dumps([metadata]))
@@ -23,6 +30,17 @@ def test_inspect_local_image_resolves_tag_to_id_and_metadata(monkeypatch):
 
     assert qualify_runtime.inspect_local_image(reference) == (image_id, metadata)
     call.assert_called_once_with(['docker', 'image', 'inspect', '--', reference])
+
+
+@pytest.mark.parametrize('reference', ['', '-invalid', 'events runtime', 'events\nruntime', '/events'])
+def test_inspect_local_image_rejects_invalid_operand_before_docker(monkeypatch, reference):
+    call = Mock()
+    monkeypatch.setattr(qualify_runtime, 'call', call)
+
+    with pytest.raises(ValueError, match='Docker image reference or ID'):
+        qualify_runtime.inspect_local_image(reference)
+
+    call.assert_not_called()
 
 
 @pytest.mark.parametrize('images', [
