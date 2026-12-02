@@ -14,6 +14,7 @@ import uuid
 from urllib.parse import urlencode
 
 PG='postgres:17@sha256:3b0cda93be7c8dba2ed484d19393d93845dc3dafb88973e248ba8e6d99d784e1'
+OWNER_GUARD_REFUSAL = 'Events owner startup verification failed; details withheld'
 
 
 def call(command,**kwargs):
@@ -33,6 +34,21 @@ def inspect_local_image(reference: str) -> tuple[str, dict]:
     if not isinstance(image_id, str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', image_id):
         raise ValueError('Expected an immutable local image ID')
     return image_id, image
+
+
+def check_owner_guard(image_id, network, env_file, *, expect_refusal):
+    # This command goes through the image entrypoint and exits after printing help.
+    result = subprocess.run(
+        ['docker', 'run', '--rm', '--pull', 'never', '--network', network, '--read-only',
+         '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--env-file', str(env_file),
+         '--', image_id, '/app/.venv/bin/python', '-m', 'controlplane_events.migrate', '--help'],
+        capture_output=True, text=True, timeout=30,
+    )
+    if expect_refusal:
+        if result.returncode != 1 or OWNER_GUARD_REFUSAL not in result.stderr.splitlines():
+            raise ValueError('Expected an explicit Events owner guard refusal')
+    elif result.returncode != 0:
+        raise ValueError('Events owner guard rejected the valid fixture')
 
 
 def main():
@@ -114,19 +130,21 @@ def main():
                 if not receipt['source_clean'] or image['Config']['Labels']['org.opencontainers.image.revision']!=receipt['source_sha']:
                     raise ValueError('Runtime source identity differs')
             call(['docker','rm','-f',app])
-            def must_refuse(name, database_url):
-                private=envfile(name+'.env',{'DATABASE_URL':database_url})
-                result=subprocess.run(['docker','run','--rm','--pull','never','--network',network,'--read-only','--cap-drop','ALL',
-                    '--env-file',str(private),'--',image_id,'/app/.venv/bin/python','-c',"print('must-not-run')"],capture_output=True,text=True,timeout=30)
-                if result.returncode==0 or 'must-not-run' in result.stdout:raise ValueError(name+' was served')
+            def probe_guard(name, database_url, *, expect_refusal=True):
+                private = envfile(name+'.env', {
+                    'DATABASE_URL': database_url, 'EVENTS_LEGACY_LOG_FORWARD': '1',
+                })
+                check_owner_guard(image_id, network, private, expect_refusal=expect_refusal)
+
+            probe_guard('valid-owner', url, expect_refusal=False)
             # A valid owner receipt must not authorize superuser or public-schema use.
-            must_refuse('privileged-role','postgresql+psycopg://postgres:'+password+'@database:5432/postgres?'+urlencode({'options':'-c search_path=events_owned,public'}))
-            must_refuse('public-schema',url+'?'+urlencode({'options':'-c search_path=public'}))
+            probe_guard('privileged-role','postgresql+psycopg://postgres:'+password+'@database:5432/postgres?'+urlencode({'options':'-c search_path=events_owned,public'}))
+            probe_guard('public-schema',url+'?'+urlencode({'options':'-c search_path=public'}))
             # Corrupted receipts cannot be accepted as a healthy runtime.
             sql("UPDATE events_owned.owner_schema_version SET sha256='corrupted-fixture';")
-            must_refuse('corrupted-receipt',url)
+            probe_guard('corrupted-receipt',url)
             sql('DROP TABLE events_owned.owner_schema_version;')
-            must_refuse('missing-owner-receipt',url)
+            probe_guard('missing-owner-receipt',url)
             print(json.dumps({'owner_migrations_idempotent':True,'default_entrypoint_healthy':True,'corrupt_receipt_refused':True,
                 'nonprivileged_owner_role':True,'network':'internal-only','provider_egress':False,'prototype':args.prototype,'source_sha':receipt['source_sha']}))
         finally:
