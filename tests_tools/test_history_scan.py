@@ -26,3 +26,22 @@ def test_review_does_not_hide_new_content(tmp_path, change):
         with pytest.raises(ValueError): scan.classify([row], root, review)
     else:
         assert bool(scan.classify([row], root, review)) == (change != 'none')
+
+
+def test_unreviewed_coordinate_is_reported_without_opening_an_object(tmp_path):
+    row = {'File': str(tmp_path / 'absent.txt'), 'RuleID': 'private-key', 'StartLine': 2, 'EndLine': 2}
+    assert scan.classify([row], tmp_path, []) == [
+        {'file': 'absent.txt', 'rule': 'private-key', 'line': 2}
+    ]
+
+
+def test_reviewed_coordinate_requires_a_regular_object(tmp_path):
+    target = tmp_path / 'object.txt'
+    target.write_bytes(b'public bytes')
+    link = tmp_path / 'linked.txt'
+    link.symlink_to(target)
+    row = {'File': str(link), 'RuleID': 'generic-api-key', 'StartLine': 1, 'EndLine': 1}
+    reviewed = [{'file': link.name, 'rule': row['RuleID'], 'start': 1, 'end': 1,
+                 'sha256': hashlib.sha256(target.read_bytes()).hexdigest()}]
+    with pytest.raises(OSError):
+        scan.classify([row], tmp_path, reviewed)
