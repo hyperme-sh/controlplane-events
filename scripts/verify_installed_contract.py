@@ -3,7 +3,6 @@ import asyncio
 import hashlib
 import importlib.metadata
 import json
-from pathlib import Path
 import sys
 import uuid
 
@@ -11,7 +10,7 @@ import controlplane_events as events
 from controlplane_events.contracts import event_contracts, event_schema
 from controlplane_events.routing_consumer import dispatch_controlplane_envelope
 
-contract = json.loads(Path(sys.argv[1]).read_text())
+contract = json.load(sys.stdin)
 distribution = importlib.metadata.distribution('controlplane-events')
 actual = {str(p) for p in distribution.files if str(p).startswith('controlplane_events/') and not str(p).endswith('.pyc')}
 assert actual == set(contract['packaged_file_sha256'])

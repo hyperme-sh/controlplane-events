@@ -11,8 +11,9 @@ def known(finding, layers):
             and finding.get('Secret') == FINGERPRINT)
 
 if __name__ == '__main__':
-    rows = json.loads(Path(sys.argv[1]).read_text())
-    unexpected = [r for r in rows if not known(r, Path(sys.argv[2]))]
+    rows = json.load(sys.stdin)
+    layers = Path(sys.argv[1])
+    unexpected = [r for r in rows if not known(r, layers)]
     fingerprint_count = len(rows) - len(unexpected)
     accepted = 0
     print(json.dumps({'public_source_matches': accepted,
