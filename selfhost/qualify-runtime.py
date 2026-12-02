@@ -26,7 +26,10 @@ def call(command,**kwargs):
 
 def inspect_local_image(reference: str) -> tuple[str, dict]:
     """Resolve the requested image once before starting any containers."""
-    images = json.loads(call(['docker', 'image', 'inspect', '--', reference]))
+    selector = re.fullmatch(r'(?:[A-Za-z0-9]|\[[0-9A-Fa-f:]+\])[A-Za-z0-9_.:/@-]*', reference)
+    if selector is None:
+        raise ValueError('Expected a Docker image reference or ID')
+    images = json.loads(call(['docker', 'image', 'inspect', '--', selector.group()]))
     if not isinstance(images, list) or len(images) != 1 or not isinstance(images[0], dict):
         raise ValueError('Expected exactly one local image')
     image = images[0]
