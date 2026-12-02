@@ -32,5 +32,5 @@ ENV GIT_SHA=${SOURCE_SHA} EVENTS_SOURCE_SHA=${SOURCE_SHA} BUILT_AT=${BUILT_AT} P
 USER 65532:65532
 HEALTHCHECK --interval=5s --timeout=5s --start-period=30s --retries=12 \
   CMD ["/app/.venv/bin/python", "-c", "import os,urllib.request; urllib.request.build_opener(urllib.request.ProxyHandler({})).open('http://127.0.0.1:'+os.environ.get('PORT','8000')+'/health/ready',timeout=3).read()"]
-ENTRYPOINT ["/app/.venv/bin/python", "/opt/events-owner/entrypoint.py"]
+ENTRYPOINT ["/app/.venv/bin/python", "-I", "/opt/events-owner/entrypoint.py"]
 CMD ["/app/.venv/bin/python", "-m", "uvicorn", "controlplane_events.http_inbox:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

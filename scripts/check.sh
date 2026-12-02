@@ -31,7 +31,7 @@ PYTHON
 }
 write_installer_input "$check_tmp"/dist/*.whl
 uv pip install --python "$check_tmp/venv/bin/python" --require-hashes -r "$check_tmp/install.txt"
-"$check_tmp/venv/bin/python" -I "$root/scripts/verify_installed_contract.py" "$check_tmp/contract/contract.json"
+"$check_tmp/venv/bin/python" -I "$root/scripts/verify_installed_contract.py" < "$check_tmp/contract/contract.json"
 cp -R tests "$check_tmp/tests"
 cp README.md "$check_tmp/README.md"
 (cd "$check_tmp" && "$check_tmp/venv/bin/python" -I -m pytest -c /dev/null tests -q --junitxml="$check_tmp/wheel.xml")
@@ -47,7 +47,7 @@ uv run --frozen --extra http python scripts/verify_wheel.py "$check_tmp/rebuilt"
 cmp "$check_tmp/contract/contract.json" "$check_tmp/rebuilt-contract/contract.json"
 write_installer_input "$check_tmp"/rebuilt/*.whl
 uv pip install --python "$check_tmp/venv/bin/python" --require-hashes --reinstall -r "$check_tmp/install.txt"
-"$check_tmp/venv/bin/python" -I "$root/scripts/verify_installed_contract.py" "$check_tmp/contract/contract.json"
+"$check_tmp/venv/bin/python" -I "$root/scripts/verify_installed_contract.py" < "$check_tmp/contract/contract.json"
 (cd "$check_tmp" && "$check_tmp/venv/bin/python" -I -m pytest -c /dev/null tests -q --junitxml="$check_tmp/sdist.xml")
 
 # Retain the exact validated bytes for the release channel; never rebuild them.

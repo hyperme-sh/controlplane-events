@@ -13,4 +13,4 @@ if [[ "$status" != 0 && "$status" != 1 ]]; then
   echo "History scanner failed with status $status" >&2
   exit "$status"
 fi
-python3 scripts/classify_history_scan.py "$scratch/findings.json" "$1"
+python3 scripts/classify_history_scan.py "$1" < "$scratch/findings.json"

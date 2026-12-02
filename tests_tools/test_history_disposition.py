@@ -7,7 +7,7 @@ import verify_history_review as history
 
 
 def fixture():
-    row = {'object': 'a', 'path': 'old.py',
+    row = {'object': 'a' * 40, 'path': 'old.py',
            'blob_sha256': hashlib.sha256(b'old').hexdigest(),
            'content_sha256': hashlib.sha256(b'old').hexdigest(),
            'classification': 'retained-payment-schema',
@@ -57,3 +57,16 @@ def test_archived_member_hash_and_ambiguity(monkeypatch, change):
     else:
         with pytest.raises(ValueError):
             history.verify(report, ledger)
+
+
+def test_verifier_rejects_noncanonical_blob_identity(monkeypatch):
+    import verify_history_review as verifier
+
+    def unexpected_lookup(*args):
+        pytest.fail('Git lookup ran before object identity validation')
+
+    monkeypatch.setattr(verifier.subprocess, 'check_output', unexpected_lookup)
+    row = {'object': 'not-a-git-object-id', 'path': 'old.py',
+           'disposition': 'retained-not-cleared-for-publication'}
+    with pytest.raises(ValueError, match='Expected a full Git object ID'):
+        verifier.verify({'history_findings': [row]}, {'publication_cleared': False, 'findings': [row]})
