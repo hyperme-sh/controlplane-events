@@ -2,10 +2,13 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import zipfile
 import pytest
 
-spec = importlib.util.spec_from_file_location('model_export', Path(__file__).resolve().parents[1]/'scripts/export_release_contract.py')
+SCRIPTS = Path(__file__).resolve().parents[1] / 'scripts'
+sys.path.insert(0, str(SCRIPTS))
+spec = importlib.util.spec_from_file_location('model_export', SCRIPTS / 'export_release_contract.py')
 exporter = importlib.util.module_from_spec(spec);spec.loader.exec_module(exporter)
 
 
@@ -53,3 +56,10 @@ def test_bundled_schema_changes_are_part_of_contract(tmp_path):
         files['controlplane_events/schemas/event.json'] = b'{"type":"string"}'
     second, _ = exporter.snapshot(wheel(tmp_path, change=changed))
     assert first != second
+
+
+def test_wheel_input_requires_a_regular_file(tmp_path):
+    link = tmp_path / 'selected.whl'
+    link.symlink_to(wheel(tmp_path))
+    with pytest.raises(OSError):
+        exporter.snapshot(link)

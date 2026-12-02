@@ -9,9 +9,12 @@ from pathlib import Path, PurePosixPath
 import re
 import zipfile
 
+from container_audit import open_regular_artifact
+
 
 def snapshot(wheel):
-    raw = Path(wheel).read_bytes()
+    with open_regular_artifact(wheel) as source:
+        raw = source.read()
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         names = archive.namelist()
         if len(names) != len(set(names)) or any('..' in PurePosixPath(n).parts or n.startswith('/') for n in names):
