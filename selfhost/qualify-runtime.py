@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import tempfile
@@ -22,11 +23,25 @@ def call(command,**kwargs):
     return p.stdout
 
 
+def inspect_local_image(reference: str) -> tuple[str, dict]:
+    """Resolve the requested image once before starting any containers."""
+    images = json.loads(call(['docker', 'image', 'inspect', '--', reference]))
+    if not isinstance(images, list) or len(images) != 1 or not isinstance(images[0], dict):
+        raise ValueError('Expected exactly one local image')
+    image = images[0]
+    image_id = image.get('Id')
+    if not isinstance(image_id, str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', image_id):
+        raise ValueError('Expected an immutable local image ID')
+    return image_id, image
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('image');parser.add_argument('--prototype',action='store_true')
     parser.add_argument('--wheel',type=Path,required=True)
-    args=parser.parse_args();prefix='events-runtime-'+uuid.uuid4().hex[:10]
+    args=parser.parse_args()
+    image_id, image = inspect_local_image(args.image)
+    prefix='events-runtime-'+uuid.uuid4().hex[:10]
     network=prefix+'-net';postgres=prefix+'-db';app=prefix+'-app';password=secrets.token_hex(24)
     settings={};created_network=False
     with tempfile.TemporaryDirectory(prefix='events-runtime-') as folder:
@@ -42,7 +57,7 @@ def main():
         def migrate(module):
             return call(['docker','run','--rm','--pull','never','--network',network,'--user',str(os.getuid())+':'+str(os.getgid()),
                 '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--mount','type=bind,src='+str(owner_file)+',dst=/run/owner.url,readonly',
-                '--entrypoint','/app/.venv/bin/python',args.image,'-m',module,'--database-url-file','/run/owner.url'])
+                '--entrypoint','/app/.venv/bin/python','--',image_id,'-m',module,'--database-url-file','/run/owner.url'])
         try:
             call(['docker','network','create','--internal',network]);created_network=True
             call(['docker','run','--rm','-d','--name',postgres,'--network',network,'--network-alias','database',
@@ -60,7 +75,7 @@ def main():
             call(['docker','run','--rm','-d','--pull','never','--name',app,'--network',network,
                   '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--memory','1g','--pids-limit','256',
                   '--tmpfs','/tmp','--mount','type=bind,src='+str(owner_file)+',dst=/run/owner.url,readonly',
-                  '--mount','type=bind,src='+str(producers)+',dst=/run/producers.json,readonly','--env-file',str(app_env),args.image])
+                  '--mount','type=bind,src='+str(producers)+',dst=/run/producers.json,readonly','--env-file',str(app_env),'--',image_id])
             probe="import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=2).read(); print('ready')"
             for _ in range(60):
                 p=subprocess.run(['docker','exec',app,'/app/.venv/bin/python','-c',probe],capture_output=True,text=True,timeout=8)
@@ -88,7 +103,6 @@ def main():
                 'owner-migrations/migrations/0001.sql':'src/controlplane_events/migrations/0001.sql'}.items():
                 if receipt['source_resource_sha256'][target]!=hashlib.sha256((source/relative).read_bytes()).hexdigest():
                     raise ValueError('Runtime resource differs from qualified source')
-            image=json.loads(call(['docker','image','inspect',args.image]))[0]
             if image['Config']['User']!='65532:65532':raise ValueError('Runtime must use its non-root account')
             if not args.prototype:
                 if not receipt['source_clean'] or image['Config']['Labels']['org.opencontainers.image.revision']!=receipt['source_sha']:
@@ -97,7 +111,7 @@ def main():
             def must_refuse(name, database_url):
                 private=envfile(name+'.env',{'DATABASE_URL':database_url})
                 result=subprocess.run(['docker','run','--rm','--pull','never','--network',network,'--read-only','--cap-drop','ALL',
-                    '--env-file',str(private),args.image,'/app/.venv/bin/python','-c',"print('must-not-run')"],capture_output=True,text=True,timeout=30)
+                    '--env-file',str(private),'--',image_id,'/app/.venv/bin/python','-c',"print('must-not-run')"],capture_output=True,text=True,timeout=30)
                 if result.returncode==0 or 'must-not-run' in result.stdout:raise ValueError(name+' was served')
             # A valid owner receipt must not authorize superuser or public-schema use.
             must_refuse('privileged-role','postgresql+psycopg://postgres:'+password+'@database:5432/postgres?'+urlencode({'options':'-c search_path=events_owned,public'}))
