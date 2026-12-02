@@ -74,7 +74,8 @@ def main():
             migrate('controlplane_events.migrate')
             call(['docker','run','--rm','-d','--pull','never','--name',app,'--network',network,
                   '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--memory','1g','--pids-limit','256',
-                  '--tmpfs','/tmp','--mount','type=bind,src='+str(owner_file)+',dst=/run/owner.url,readonly',
+                  '--tmpfs','/tmp:rw,noexec,nosuid,nodev,uid=65532,gid=65532,mode=0700',
+                  '--mount','type=bind,src='+str(owner_file)+',dst=/run/owner.url,readonly',
                   '--mount','type=bind,src='+str(producers)+',dst=/run/producers.json,readonly','--env-file',str(app_env),'--',image_id])
             probe="import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready',timeout=2).read(); print('ready')"
             for _ in range(60):
@@ -84,6 +85,11 @@ def main():
                 if not info['State']['Running']:raise RuntimeError('Events runtime exited: '+call(['docker','logs',app])[-1500:])
                 time.sleep(.5)
             else:raise RuntimeError('Events runtime did not become healthy')
+            verify_tmp = (
+                "import os, stat; info = os.stat('/tmp'); "
+                "assert (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) == (65532, 65532, 0o700)"
+            )
+            call(['docker','exec',app,'/app/.venv/bin/python','-c',verify_tmp])
             tid, eid = uuid.uuid4(), uuid.uuid4()
             body={'event_id':str(eid),'envelope':{'event_type':'payment.obligation.recorded.v1','service':'payment-service',
                 'tenant_id':str(tid),'occurred_at':datetime.now(timezone.utc).isoformat(),'payload':{'tenant_id':str(tid),'lease_id':str(uuid.uuid4()),
