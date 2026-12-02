@@ -12,7 +12,7 @@ entrypoint = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(entrypoint)
 
 
-def test_runtime_uses_image_interpreter_for_the_checked_in_default_command():
+def test_runtime_accepts_default_command_and_documented_aliases():
     dockerfile = (ROOT / "Dockerfile").read_text()
     command = json.loads(next(line.split(" ", 1)[1] for line in dockerfile.splitlines() if line.startswith("CMD ")))
     expected = ("uvicorn", ["0.0.0.0", "8000"])
@@ -40,7 +40,7 @@ def test_runtime_refuses_other_commands_before_reading_configuration(monkeypatch
 
     monkeypatch.setattr(entrypoint, "verify", unexpected_verification)
     monkeypatch.setattr(sys, "argv", ["entrypoint.py", *args])
-    with pytest.raises(ValueError, match="Events|IPv4"):
+    with pytest.raises(ValueError, match="Events"):
         entrypoint.main()
 
 

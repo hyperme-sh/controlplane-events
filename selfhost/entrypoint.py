@@ -34,7 +34,11 @@ def select_command(argv):
         port = int(args[-1])
         if not 1 <= port <= 65535:
             raise ValueError("Invalid Events inbox port")
-        return "uvicorn", [str(IPv4Address(args[-3])), str(port)]
+        try:
+            host = IPv4Address(args[-3])
+        except ValueError as exc:
+            raise ValueError("Invalid Events inbox address") from exc
+        return "uvicorn", [str(host), str(port)]
     if len(args) >= 2 and args[0] == "-m" and args[1] in MAINTENANCE_MODULES:
         return args[1], args[2:]
     raise ValueError("Expected an Events owner command")
