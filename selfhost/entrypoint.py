@@ -7,6 +7,34 @@ import re
 import sys
 
 
+INBOX_ARGS = (
+    "-m", "uvicorn", "controlplane_events.http_inbox:create_app",
+    "--factory", "--host", "0.0.0.0", "--port",
+)
+MAINTENANCE_MODULES = frozenset({
+    "controlplane_events.migrate",
+    "controlplane_events.test_cleanup",
+})
+
+
+def launch_arguments(argv):
+    if not argv or argv[0] not in {"python", "/app/.venv/bin/python", sys.executable}:
+        raise ValueError("Expected the Events image interpreter")
+    args = argv[1:]
+    if args[:1] == ["-I"]:
+        args = args[1:]
+    if args[:2] == list(INBOX_ARGS[:2]):
+        if tuple(args[:-1]) != INBOX_ARGS or not re.fullmatch(r"[0-9]{1,5}", args[-1]):
+            raise ValueError("Expected the documented Events inbox command")
+        port = int(args[-1])
+        if not 1 <= port <= 65535:
+            raise ValueError("Invalid Events inbox port")
+        return [sys.executable, "-I", *INBOX_ARGS, str(port)]
+    if len(args) >= 2 and args[0] == "-m" and args[1] in MAINTENANCE_MODULES:
+        return [sys.executable, "-I", "-m", args[1], *args[2:]]
+    raise ValueError("Expected an Events owner command")
+
+
 def verify(url):
     from sqlalchemy import create_engine,inspect,text
     from controlplane_events.owner_schema import COMMON_DDL
@@ -43,12 +71,13 @@ def verify(url):
 
 
 def main():
+    command = launch_arguments(sys.argv[1:])
     if os.environ.get('DATABASE_URL_FILE'):
         os.environ['DATABASE_URL']=Path(os.environ['DATABASE_URL_FILE']).read_text().strip()
     url=os.environ.get('DATABASE_URL','').strip()
     if not url:raise ValueError('DATABASE_URL is required')
     verify(url)
-    os.execvp(sys.argv[1],sys.argv[1:])
+    os.execv(sys.executable, command)
 
 
 if __name__=='__main__':
