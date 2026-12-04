@@ -9,7 +9,7 @@ COPY licenses/ /opt/license-supplements/
 COPY prepare_notices.py /opt/prepare_notices.py
 RUN /app/.venv/bin/python -I /opt/prepare_notices.py /opt/notices /opt/license-supplements
 COPY owner-migrations /opt/events-owner/owner-migrations
-RUN /app/.venv/bin/python -c "import pathlib,shutil; p=pathlib.Path('/opt/events-owner/owner-migrations'); target=pathlib.Path('/app/.venv/lib/python3.13/site-packages/controlplane_events'); shutil.copy2(p/'migrate.py',target/'migrate.py'); shutil.copytree(p/'migrations',target/'migrations',dirs_exist_ok=True)"
+RUN /app/.venv/bin/python -c "import pathlib,shutil,sysconfig; p=pathlib.Path('/opt/events-owner/owner-migrations'); target=pathlib.Path(sysconfig.get_path('purelib'))/'controlplane_events'; shutil.copy2(p/'migrate.py',target/'migrate.py'); shutil.copytree(p/'migrations',target/'migrations',dirs_exist_ok=True)"
 RUN --network=none /app/.venv/bin/python -c "import controlplane_events.http_inbox"
 FROM python:3.15-slim-bookworm
 WORKDIR /app
