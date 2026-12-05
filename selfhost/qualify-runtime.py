@@ -30,9 +30,9 @@ def write_fixture(path, contents, *, container_readable=False):
         file.write(contents)
         file.flush()
         if container_readable:
-            # The private parent directory permits only read-only mounts of
-            # these fixtures to reach the image's non-root UID.
-            os.fchmod(file.fileno(), 0o444)
+            # Only the fixture owner and the group supplied to its container
+            # may read the files. The parent directory stays private.
+            os.fchmod(file.fileno(), 0o440)
     return path
 
 
@@ -82,6 +82,7 @@ def main():
         url='postgresql+psycopg://events_owner:'+password+'@database:5432/postgres'
         owner_file=write_fixture(root/'owner.url', url, container_readable=True)
         producers=write_fixture(root/'producers.json', json.dumps({'payment-service':'disposable-producer'}), container_readable=True)
+        fixture_gid=str(owner_file.stat().st_gid)
         app_env=envfile('app.env',{'DATABASE_URL_FILE':'/run/owner.url','EVENT_PRODUCER_TOKENS_FILE':'/run/producers.json','EVENTS_LEGACY_LOG_FORWARD':'1'})
         def sql(query):return call(['docker','exec','-i',postgres,'psql','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-At'],input=query).strip()
         def migrate(module):
@@ -105,6 +106,7 @@ def main():
             migrate('controlplane_events.migrate')
             call(['docker','run','--rm','-d','--pull','never','--name',app,'--network',network,
                   '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--memory','1g','--pids-limit','256',
+                  '--group-add',fixture_gid,
                   '--tmpfs','/tmp:rw,noexec,nosuid,nodev,uid=65532,gid=65532,mode=0700',
                   '--mount','type=bind,src='+str(owner_file)+',dst=/run/owner.url,readonly',
                   '--mount','type=bind,src='+str(producers)+',dst=/run/producers.json,readonly','--env-file',str(app_env),'--',image_id])
