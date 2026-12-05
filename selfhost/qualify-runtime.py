@@ -24,6 +24,18 @@ def call(command,**kwargs):
     return p.stdout
 
 
+def write_fixture(path, contents, *, container_readable=False):
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as file:
+        file.write(contents)
+        file.flush()
+        if container_readable:
+            # Only the fixture owner and the group supplied to its container
+            # may read the files. The parent directory stays private.
+            os.fchmod(file.fileno(), 0o440)
+    return path
+
+
 def inspect_local_image(reference: str) -> tuple[str, dict]:
     """Resolve the requested image once before starting any containers."""
     selector = re.fullmatch(r'(?:[A-Za-z0-9]|\[[0-9A-Fa-f:]+\])[A-Za-z0-9_.:/@-]*', reference)
@@ -66,11 +78,11 @@ def main():
     with tempfile.TemporaryDirectory(prefix='events-runtime-') as folder:
         root=Path(folder)
         def envfile(name,values):
-            path=root/name;path.write_text(''.join(k+'='+v+'\n' for k,v in values.items()));path.chmod(0o600);return path
-        pg_env=envfile('postgres.env',{'POSTGRES_PASSWORD':password})
+            return write_fixture(root / name, ''.join(k+'='+v+'\n' for k,v in values.items()))
         url='postgresql+psycopg://events_owner:'+password+'@database:5432/postgres'
-        owner_file=root/'owner.url';owner_file.write_text(url);owner_file.chmod(0o444)
-        producers=root/'producers.json';producers.write_text(json.dumps({'payment-service':'disposable-producer'}));producers.chmod(0o444)
+        owner_file=write_fixture(root/'owner.url', url, container_readable=True)
+        producers=write_fixture(root/'producers.json', json.dumps({'payment-service':'disposable-producer'}), container_readable=True)
+        fixture_gid=str(owner_file.stat().st_gid)
         app_env=envfile('app.env',{'DATABASE_URL_FILE':'/run/owner.url','EVENT_PRODUCER_TOKENS_FILE':'/run/producers.json','EVENTS_LEGACY_LOG_FORWARD':'1'})
         def sql(query):return call(['docker','exec','-i',postgres,'psql','-U','postgres','-d','postgres','-v','ON_ERROR_STOP=1','-At'],input=query).strip()
         def migrate(module):
@@ -80,7 +92,8 @@ def main():
         try:
             call(['docker','network','create','--internal',network]);created_network=True
             call(['docker','run','--rm','-d','--name',postgres,'--network',network,'--network-alias','database',
-                '--memory','1g','--pids-limit','256','--tmpfs','/var/lib/postgresql/data:rw','--env-file',str(pg_env),PG])
+                '--memory','1g','--pids-limit','256','--tmpfs','/var/lib/postgresql/data:rw','--env','POSTGRES_PASSWORD',PG],
+                env={**os.environ, 'POSTGRES_PASSWORD': password})
             for _ in range(80):
                 p=subprocess.run(['docker','exec',postgres,'pg_isready','-h','127.0.0.1','-U','postgres'],capture_output=True)
                 if p.returncode==0:break
@@ -93,6 +106,7 @@ def main():
             migrate('controlplane_events.migrate')
             call(['docker','run','--rm','-d','--pull','never','--name',app,'--network',network,
                   '--read-only','--cap-drop','ALL','--security-opt','no-new-privileges','--memory','1g','--pids-limit','256',
+                  '--group-add',fixture_gid,
                   '--tmpfs','/tmp:rw,noexec,nosuid,nodev,uid=65532,gid=65532,mode=0700',
                   '--mount','type=bind,src='+str(owner_file)+',dst=/run/owner.url,readonly',
                   '--mount','type=bind,src='+str(producers)+',dst=/run/producers.json,readonly','--env-file',str(app_env),'--',image_id])
