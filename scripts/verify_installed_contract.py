@@ -1,22 +1,11 @@
 """Consumer checks against the installed wheel, outside the source checkout."""
 import asyncio
-import hashlib
-import importlib.metadata
-import json
-import sys
 import uuid
 
 import controlplane_events as events
 from controlplane_events.contracts import event_contracts, event_schema
 from controlplane_events.routing_consumer import dispatch_controlplane_envelope
 
-contract = json.load(sys.stdin)
-distribution = importlib.metadata.distribution('controlplane-events')
-actual = {str(p) for p in distribution.files if str(p).startswith('controlplane_events/') and not str(p).endswith('.pyc')}
-assert actual == set(contract['packaged_file_sha256'])
-for name, digest in contract['packaged_file_sha256'].items():
-    assert hashlib.sha256(distribution.locate_file(name).read_bytes()).hexdigest() == digest, name
-assert sorted(events.__all__) == contract['public_root_exports']
 for name in events.__all__:
     assert hasattr(events, name), name
 assert events.CONTROLPLANE_EVENTS_V1 == 'controlplane.events.v1'

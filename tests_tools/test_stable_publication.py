@@ -13,7 +13,6 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/publish-stable-runtime.yml"
 
 MOCK = r'''
-import base64
 import json
 import os
 from pathlib import Path
@@ -30,7 +29,14 @@ version = os.environ["VERSION"]
 change = os.environ["CHANGE"]
 
 if name == "gh":
-    if args[0] == "run":
+    if args[:3] == ["run", "view", "71"]:
+        step = "Other step" if change == "wrong-wheel-step" else "Verify the requested version and wheel"
+        record = f"Admit the exact 0.1 runtime wheel\t{step}\t2026-11-25T16:00:00.000Z Qualified wheel SHA256: {wheel}"
+        if change != "missing-wheel":
+            print(record)
+        if change == "duplicate-wheel":
+            print(record)
+    elif args[0] == "run":
         row = {"published": registry + ":test", "revision": revision,
                "registry_digests": [registry + "@" + (digest if change != "digest" else "sha256:" + "d" * 64)]}
         if change == "ambiguous":
@@ -39,15 +45,14 @@ if name == "gh":
             print("package\tPublish\t2026-11-25T16:00:00.000Z " + json.dumps(row))
     elif "/commits/" in args[1]:
         print(revision)
-    elif "/contents/" in args[1]:
-        manifest = {"line": "0.1", "purpose": "stable-release", "components": {"controlplane-events": {
-            "version": version[1:], "artifact": {"kind": "package", "sha256": wheel}}}}
-        print(base64.b64encode(json.dumps(manifest).encode()).decode())
     elif "/attempts/" in args[-1]:
         admission = "/71/" in args[-1]
         print(json.dumps({"jobs": [{"id": 73, "conclusion": "success",
               "name": ("unexpected" if change == "admission" else "Admit the exact 0.1 runtime wheel") if admission else "package",
-              "steps": [{"name": "Publish qualified current main to moving TEST", "conclusion": "success"}]}]}))
+              "steps": [{
+                  "name": "Verify the requested version and wheel" if admission else "Publish qualified current main to moving TEST",
+                  "conclusion": "success",
+              }]}]}))
     else:
         admission = args[1].endswith("/71")
         print(json.dumps({"head_sha": "c" * 40 if change == "revision" and not admission else revision,
@@ -78,7 +83,8 @@ else:
 '''
 
 
-@pytest.mark.parametrize("change", ["", "omitted", "same-existing", "admission", "revision", "digest", "ambiguous", "missing", "wheel", "existing"])
+@pytest.mark.parametrize("change", ["", "omitted", "same-existing", "admission", "revision", "digest", "ambiguous", "missing",
+                                    "wheel", "wrong-wheel-step", "missing-wheel", "duplicate-wheel", "existing"])
 def test_stable_publisher_binds_the_exact_qualified_image(tmp_path, change):
     script = dedent(WORKFLOW.read_text().split("        run: |\n", 1)[1])
     for command in ("gh", "docker", "skopeo"):

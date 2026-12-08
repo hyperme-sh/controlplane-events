@@ -50,12 +50,6 @@ jobs:
           repo="ghcr.io/${GITHUB_REPOSITORY,,}/runtime"
           revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION" --jq .sha)
           [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
-          wheel=$(gh api "repos/$GITHUB_REPOSITORY/contents/releases/candidate/release.json?ref=$revision" --jq .content |
-            base64 -d | jq -er --arg version "${VERSION#v}" '
-              select(.line == "0.1" and .purpose == "stable-release")
-              | .components["controlplane-events"]
-              | select(.version == $version and .artifact.kind == "package") | .artifact.sha256')
-          [[ "$wheel" =~ ^[a-f0-9]{64}$ ]]
 
           verify_run() {
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1" | jq -er \
@@ -64,8 +58,14 @@ jobs:
                   and .conclusion == "success" and .head_repository.full_name == .repository.full_name) | .run_attempt'
           }
           admission_attempt=$(verify_run "$ADMISSION_RUN" "$VERSION" .github/workflows/release-admission.yml)
-          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$ADMISSION_RUN/attempts/$admission_attempt/jobs?per_page=100" |
-            jq -es 'any(.[].jobs[]; .name == "Admit the exact 0.1 runtime wheel" and .conclusion == "success")' >/dev/null
+          admission_job=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$ADMISSION_RUN/attempts/$admission_attempt/jobs?per_page=100" |
+            jq -ers '.[] | .jobs[] | select(.name == "Admit the exact 0.1 runtime wheel" and .conclusion == "success" and
+              any(.steps[]; .name == "Verify the requested version and wheel" and .conclusion == "success")) | .id')
+          [[ "$admission_job" =~ ^[1-9][0-9]*$ ]]
+          wheel=$(gh run view "$ADMISSION_RUN" --repo "$GITHUB_REPOSITORY" --job "$admission_job" \
+            --attempt "$admission_attempt" --log |
+            sed -nE 's/^[^\t]+\tVerify the requested version and wheel\t[^ ]+ Qualified wheel SHA256: ([a-f0-9]{64})\r?$/\1/p')
+          [[ "$wheel" =~ ^[a-f0-9]{64}$ ]]
           qualification_attempt=$(verify_run "$QUALIFICATION_RUN" main .github/workflows/ghcr-test.yml)
           job=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$QUALIFICATION_RUN/attempts/$qualification_attempt/jobs?per_page=100" |
             jq -ers '.[] | .jobs[] | select(.name == "package" and .conclusion == "success" and
