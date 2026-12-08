@@ -4,7 +4,9 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 unset PYTHONPATH UV_NO_SYNC
 python3 scripts/check_open_boundary.py src pyproject.toml
-uv sync --frozen --no-build --extra http
+uv sync --frozen --no-build --no-install-project --extra http
+# Install this checkout explicitly after the locked dependency sync.
+uv pip install --python "${UV_PROJECT_ENVIRONMENT:-.venv}/bin/python" --no-deps --editable .
 check_tmp=$(mktemp -d)
 trap 'rm -rf "$check_tmp"' EXIT
 uv run --no-sync pytest -q --junitxml="$check_tmp/source.xml"
