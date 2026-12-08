@@ -25,10 +25,8 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 uv run --no-sync pytest -c integration/pytest.ini integration/tests --junitxml="$scratch/source.xml"
 uv build --out-dir "$scratch/dist"
-uv export --frozen --group integration --no-emit-project --format requirements-txt --output-file "$scratch/requirements.txt" >/dev/null
-uv venv --python 3.13 "$scratch/venv"
-uv pip sync --python "$scratch/venv/bin/python" "${wheel_only[@]}" "$scratch/requirements.txt"
-uv pip install --python "$scratch/venv/bin/python" --no-deps "$scratch"/dist/*.whl
+UV_PROJECT_ENVIRONMENT="$scratch/venv" uv sync --frozen --group integration --no-install-project --python 3.13 "${wheel_only[@]}"
+uv pip install --python "$scratch/venv/bin/python" --no-index --no-build --no-deps "$scratch"/dist/*.whl
 cp -R integration "$scratch/integration"
 (cd "$scratch" && "$scratch/venv/bin/python" -I -m pytest -c integration/pytest.ini integration/tests --junitxml="$scratch/wheel.xml")
 uv run --no-sync python - "$scratch" <<'PY'
