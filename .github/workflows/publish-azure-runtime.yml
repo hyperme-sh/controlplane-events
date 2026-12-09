@@ -7,10 +7,6 @@ on:
         description: Exact authorized stable release tag
         required: true
         type: string
-      stable_run:
-        description: Successful stable OCI publisher run for image-only releases
-        required: true
-        type: string
 
 permissions: {}
 concurrency:
@@ -18,45 +14,42 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  qualify:
+    if: github.repository == 'hyperme-sh/controlplane-events' && github.ref == 'refs/heads/main'
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      digest: ${{ steps.receipt.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Find the stable publisher receipt for the authorized version
+        id: receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: python3 scripts/resolve_stable_receipt.py "$VERSION" >> "$GITHUB_OUTPUT"
+
   publish:
+    needs: qualify
     if: github.repository == 'hyperme-sh/controlplane-events' && github.ref == 'refs/heads/main'
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     permissions:
-      actions: read
       contents: read
       packages: read
       id-token: write
     env:
       GH_TOKEN: ${{ github.token }}
       VERSION_TAG: ${{ inputs.version }}
-      STABLE_RUN: ${{ inputs.stable_run }}
     steps:
       - name: Scope the Azure CLI configuration to this job
         shell: bash
         run: printf 'AZURE_CONFIG_DIR=%s/archive-release-azure\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
-
-      - name: Bind the stable OCI run to the exact Archive tag and digest
-        id: release
-        shell: bash
-        run: |
-          set -euo pipefail
-          [[ "$VERSION_TAG" =~ ^v0\.1\.(0|[1-9][0-9]*)$ && "$STABLE_RUN" =~ ^[1-9][0-9]*$ ]]
-          revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION_TAG" --jq .sha)
-          [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
-          attempt=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$STABLE_RUN" | jq -er '
-            select(.path == ".github/workflows/publish-stable-runtime.yml" and
-              .event == "workflow_dispatch" and .head_branch == "main" and .conclusion == "success" and
-              .head_repository.full_name == .repository.full_name) | .run_attempt')
-          job=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$STABLE_RUN/attempts/$attempt/jobs?per_page=100" |
-            jq -ers '.[].jobs[] | select(.name == "publish" and .conclusion == "success") | .id')
-          [[ "$job" =~ ^[1-9][0-9]*$ ]]
-          digest=$(gh run view "$STABLE_RUN" --repo "$GITHUB_REPOSITORY" --attempt "$attempt" --job "$job" --log |
-            sed -nE 's/^.*(\{"version":.*\})\r?$/\1/p' |
-            jq -ers --arg version "$VERSION_TAG" --arg revision "$revision" '
-              select(length == 1) | .[0] | select(.version == $version and .revision == $revision) | .digest')
-          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          echo "digest=$digest" >>"$GITHUB_OUTPUT"
 
       - name: Sign in to Azure with the environment's federated identity
         env:
@@ -76,11 +69,12 @@ jobs:
 
       - name: Copy the qualified image without rebuilding and verify the tag
         env:
-          DIGEST: ${{ steps.release.outputs.digest }}
+          DIGEST: ${{ needs.qualify.outputs.digest }}
           ACR_TENANT: ${{ vars.ARCHIVE_AZURE_TENANT_ID }}
         shell: bash
         run: |
           set -euo pipefail
+          [[ "$VERSION_TAG" =~ ^v0\.1\.(0|[1-9][0-9]*)$ ]]
           [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
           registry=acrfybercg47
           server="$registry.azurecr.io"

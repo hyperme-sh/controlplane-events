@@ -1,22 +1,11 @@
 name: Publish stable Events OCI runtime
+run-name: Publish stable Events OCI runtime ${{ inputs.version }}
 
 on:
   workflow_dispatch:
     inputs:
       version:
         description: Exact approved stable 0.1 release tag
-        type: string
-        required: true
-      digest:
-        description: Optional expected OCI manifest digest (verification only)
-        type: string
-        required: false
-      qualification_run:
-        description: Successful main Events TEST runtime publication run
-        type: string
-        required: true
-      admission_run:
-        description: Successful admission run on the exact version tag
         type: string
         required: true
 
@@ -34,30 +23,35 @@ jobs:
       actions: read
       contents: read
       packages: write
+    outputs:
+      revision: ${{ steps.release.outputs.revision }}
+      digest: ${{ steps.release.outputs.digest }}
     steps:
-      - name: Promote the qualified Events runtime without rebuilding
+      - id: release
+        name: Promote the qualified Events runtime without rebuilding
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
-          EXPECTED_DIGEST: ${{ inputs.digest }}
-          QUALIFICATION_RUN: ${{ inputs.qualification_run }}
-          ADMISSION_RUN: ${{ inputs.admission_run }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^v0\.1\.(0|[1-9][0-9]*)$ ]]
-          [[ "$QUALIFICATION_RUN" =~ ^[1-9][0-9]*$ && "$ADMISSION_RUN" =~ ^[1-9][0-9]*$ ]]
           repo="ghcr.io/${GITHUB_REPOSITORY,,}/runtime"
-          revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION" --jq .sha)
+          revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2F$VERSION" --jq .sha)
           [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
 
-          verify_run() {
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1" | jq -er \
-              --arg revision "$revision" --arg branch "$2" --arg path "$3" '
-                select(.head_sha == $revision and .event == "push" and .head_branch == $branch and .path == $path
-                  and .conclusion == "success" and .head_repository.full_name == .repository.full_name) | .run_attempt'
+          resolve_run() {
+            local branch=$1 workflow=$2
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?event=push&status=success&head_sha=$revision&per_page=100" |
+              jq -er --arg revision "$revision" --arg branch "$branch" --arg repo "$GITHUB_REPOSITORY" --arg path ".github/workflows/$workflow" '
+                select(([.[].workflow_runs[]] | length) == .[0].total_count) |
+                [.[].workflow_runs[] | select(.head_sha == $revision and .event == "push" and .head_branch == $branch and
+                  .path == $path and .conclusion == "success" and .head_repository.full_name == $repo and .repository.full_name == $repo)] |
+                select(length == 1) | .[0] | [.id, .run_attempt] | @tsv'
           }
-          admission_attempt=$(verify_run "$ADMISSION_RUN" "$VERSION" .github/workflows/release-admission.yml)
+          admission=$(resolve_run "$VERSION" release-admission.yml)
+          read -r ADMISSION_RUN admission_attempt <<< "$admission"
+          [[ "$ADMISSION_RUN" =~ ^[1-9][0-9]*$ && "$admission_attempt" =~ ^[1-9][0-9]*$ ]]
           admission_job=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$ADMISSION_RUN/attempts/$admission_attempt/jobs?per_page=100" |
             jq -ers '.[] | .jobs[] | select(.name == "Admit the exact 0.1 runtime wheel" and .conclusion == "success" and
               any(.steps[]; .name == "Verify the requested version and wheel" and .conclusion == "success")) | .id')
@@ -66,7 +60,9 @@ jobs:
             --attempt "$admission_attempt" --log |
             sed -nE 's/^[^\t]+\tVerify the requested version and wheel\t[^ ]+ Qualified wheel SHA256: ([a-f0-9]{64})\r?$/\1/p')
           [[ "$wheel" =~ ^[a-f0-9]{64}$ ]]
-          qualification_attempt=$(verify_run "$QUALIFICATION_RUN" main .github/workflows/ghcr-test.yml)
+          qualification=$(resolve_run main ghcr-test.yml)
+          read -r QUALIFICATION_RUN qualification_attempt <<< "$qualification"
+          [[ "$QUALIFICATION_RUN" =~ ^[1-9][0-9]*$ && "$qualification_attempt" =~ ^[1-9][0-9]*$ ]]
           job=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$QUALIFICATION_RUN/attempts/$qualification_attempt/jobs?per_page=100" |
             jq -ers '.[] | .jobs[] | select(.name == "package" and .conclusion == "success" and
               any(.steps[]; .name == "Publish qualified current main to moving TEST" and .conclusion == "success")) | .id')
@@ -81,11 +77,6 @@ jobs:
                 | split("@")[1] | select(test("^sha256:[a-f0-9]{64}$"))] |
               select(length == 1) | .[0]
             ')
-          if [[ -n "$EXPECTED_DIGEST" && "$EXPECTED_DIGEST" != "$digest" ]]; then
-            echo 'Supplied digest differs from the qualified Events manifest' >&2
-            exit 1
-          fi
-
           export DOCKER_CONFIG
           DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/events-stable-registry.XXXXXX")
           trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
@@ -123,3 +114,12 @@ jobs:
           test "$(manifest_digest "$target")" = "$digest"
           jq -cn --arg version "$VERSION" --arg revision "$revision" --arg digest "$digest" \
             '{version:$version,revision:$revision,digest:$digest}' | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'revision=%s\ndigest=%s\n' "$revision" "$digest" >> "$GITHUB_OUTPUT"
+
+  receipt:
+    needs: publish
+    name: Stable Events ${{ inputs.version }} ${{ needs.publish.outputs.revision }} ${{ needs.publish.outputs.digest }}
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
+    permissions: {}
+    steps:
+      - run: echo 'Recorded the verified stable publication'
