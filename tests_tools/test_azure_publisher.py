@@ -22,7 +22,10 @@ endpoint = f"https://{server}"
 repository = "archive"
 digest = os.environ["DIGEST"]
 
-if command == "az":
+if command == "gh":
+    assert args == ["api", "repos/hyperme-sh/controlplane-events/commits/refs%2Ftags%2Fv0.1.1", "--jq", ".sha"]
+    print(os.environ["SOURCE_REVISION"])
+elif command == "az":
     assert args == ["account", "get-access-token", "--resource", "https://containerregistry.azure.net",
                     "--query", "accessToken", "-o", "tsv"], args
     print("test-azure-token")
@@ -91,7 +94,7 @@ def run_case(tmp_path, mismatch):
         "- name: Copy the qualified image without rebuilding and verify the tag", 1
     )[1]
     script = dedent(step.split("run: |\n", 1)[1].split("\n      - name:", 1)[0])
-    for command in ("az", "docker", "curl"):
+    for command in ("az", "docker", "curl", "gh"):
         fixture = tmp_path / command
         fixture.write_text(f"#!{sys.executable}\n{MOCK}")
         fixture.chmod(0o700)
@@ -103,6 +106,8 @@ def run_case(tmp_path, mismatch):
         "REQUESTS": str(requests),
         "GITHUB_STEP_SUMMARY": str(summary),
         "DIGEST": "sha256:" + "a" * 64,
+        "SOURCE_REVISION": "f" * 40,
+        "GITHUB_REPOSITORY": "hyperme-sh/controlplane-events",
         "VERSION_TAG": "v0.1.1",
         "ACR_TENANT": "test-tenant",
         "GH_TOKEN": "test-gh-token",

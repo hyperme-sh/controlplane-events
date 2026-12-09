@@ -82,12 +82,12 @@ elif name == "skopeo":
                "io.hyperme.events.wheel-sha256": "c" * 64 if change == "wheel" else wheel}}}))
 else:
     assert args[-1] == "{{json .Manifest}}"
-    print(json.dumps({"digest": "sha256:" + "e" * 64 if change == "existing" else digest}))
+    print(json.dumps({"digest": "sha256:" + "e" * 64 if change in {"existing", "replay-drift"} else digest}))
 '''
 
 
 @pytest.mark.parametrize("change", ["", "same-existing", "admission", "revision", "digest", "ambiguous", "missing",
-                                    "wheel", "wrong-wheel-step", "missing-wheel", "duplicate-wheel", "existing", "no-run", "two-runs"])
+                                    "wheel", "wrong-wheel-step", "missing-wheel", "duplicate-wheel", "existing", "no-run", "two-runs", "replay", "replay-drift"])
 def test_stable_publisher_binds_the_exact_qualified_image(tmp_path, change):
     script = dedent(WORKFLOW.read_text().split("        run: |\n", 1)[1].split("\n  receipt:", 1)[0])
     for command in ("gh", "docker", "skopeo"):
@@ -98,10 +98,14 @@ def test_stable_publisher_binds_the_exact_qualified_image(tmp_path, change):
     digest = "sha256:" + hashlib.sha256(b"qualified registry manifest").hexdigest()
     env = dict(os.environ, PATH=str(tmp_path) + os.pathsep + os.environ["PATH"], RUNNER_TEMP=str(tmp_path),
                GITHUB_REPOSITORY="hyperme-sh/controlplane-events", GITHUB_ACTOR="fixture",
-               GH_TOKEN="test-token", VERSION="v0.1.1", DIGEST=digest,
+               GH_TOKEN="test-token", VERSION="v0.1.1", DIGEST=digest, SOURCE_REVISION="a" * 40,
+               STABLE_DIGEST=digest if change in {"replay", "replay-drift"} else "",
                GITHUB_OUTPUT=str(tmp_path / "output"), GITHUB_STEP_SUMMARY=str(summary), COPIED=str(copied), CHANGE=change)
     result = subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, text=True, capture_output=True, timeout=10)
-    if change in {"", "same-existing"}:
+    if change == "replay":
+        assert result.returncode == 0, result.stderr
+        assert "Verified the existing" in summary.read_text() and not copied.exists()
+    elif change in {"", "same-existing"}:
         assert result.returncode == 0, result.stderr
         assert json.loads(summary.read_text()) == {"version": "v0.1.1", "revision": "a" * 40, "digest": digest}
         assert copied.exists() is (change != "same-existing")

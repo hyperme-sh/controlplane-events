@@ -15,7 +15,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  qualify:
+    if: github.repository == 'hyperme-sh/controlplane-events' && github.ref == 'refs/heads/main'
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      digest: ${{ steps.receipt.outputs.digest }}
+      revision: ${{ steps.receipt.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Find the stable publisher receipt for the authorized version
+        id: receipt
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: python3 scripts/resolve_stable_publication.py "$VERSION" --allow-unpublished >> "$GITHUB_OUTPUT"
+
   publish:
+    needs: qualify
     if: github.repository == 'hyperme-sh/controlplane-events' && github.ref == 'refs/heads/main'
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     timeout-minutes: 15
@@ -32,6 +54,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
+          STABLE_DIGEST: ${{ needs.qualify.outputs.digest }}
+          SOURCE_REVISION: ${{ needs.qualify.outputs.revision }}
         shell: bash
         run: |
           set -euo pipefail
@@ -39,6 +63,28 @@ jobs:
           repo="ghcr.io/${GITHUB_REPOSITORY,,}/runtime"
           revision=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2F$VERSION" --jq .sha)
           [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
+
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/events-stable-registry.XXXXXX")
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          manifest_digest() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er .digest
+          }
+          target="$repo:$VERSION"
+          [[ "$SOURCE_REVISION" == "$revision" ]]
+          if [[ -n "$STABLE_DIGEST" ]]; then
+            [[ "$STABLE_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+            snapshot="$DOCKER_CONFIG/previous"
+            mkdir -m 700 -- "$snapshot"
+            skopeo copy --authfile "$DOCKER_CONFIG/config.json" --all --preserve-digests \
+              "docker://$target" "dir:$snapshot"
+            printf '%s  %s\n' "${STABLE_DIGEST#sha256:}" "$snapshot/manifest.json" | sha256sum --check --status
+            [[ "$(manifest_digest "$target")" == "$STABLE_DIGEST" ]]
+            printf 'revision=%s\ndigest=%s\n' "$revision" "$STABLE_DIGEST" >> "$GITHUB_OUTPUT"
+            echo "Verified the existing $target without republishing" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
 
           resolve_run() {
             local branch=$1 workflow=$2
@@ -77,14 +123,6 @@ jobs:
                 | split("@")[1] | select(test("^sha256:[a-f0-9]{64}$"))] |
               select(length == 1) | .[0]
             ')
-          export DOCKER_CONFIG
-          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/events-stable-registry.XXXXXX")
-          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          manifest_digest() {
-            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er .digest
-          }
-          target="$repo:$VERSION"
           source="$target"
           if ! docker manifest inspect "$target" >/dev/null 2>"$DOCKER_CONFIG/lookup.err"; then
             error=$(cat "$DOCKER_CONFIG/lookup.err")
