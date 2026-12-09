@@ -54,11 +54,14 @@ if name == "gh":
                   "conclusion": "success",
               }]}]}))
     else:
-        admission = args[1].endswith("/71")
-        print(json.dumps({"head_sha": "c" * 40 if change == "revision" and not admission else revision,
+        admission = "/release-admission.yml/" in args[-1]
+        assert "/actions/workflows/" in args[-1] and "head_sha=" + revision in args[-1]
+        run = {"id": 71 if admission else 72, "head_sha": "c" * 40 if change == "revision" and not admission else revision,
               "head_branch": version if admission else "main", "event": "push", "run_attempt": 1,
               "path": ".github/workflows/" + ("release-admission.yml" if admission else "ghcr-test.yml"),
-              "conclusion": "success", "head_repository": {"full_name": repo}, "repository": {"full_name": repo}}))
+              "conclusion": "success", "head_repository": {"full_name": repo}, "repository": {"full_name": repo}}
+        runs = [] if change == "no-run" else [run, {**run, "id": 74}] if change == "two-runs" else [run]
+        print(json.dumps([{"total_count": len(runs), "workflow_runs": runs}]))
 elif args[0] == "login":
     assert sys.stdin.read() == os.environ["GH_TOKEN"]
 elif args[:2] == ["manifest", "inspect"]:
@@ -79,14 +82,14 @@ elif name == "skopeo":
                "io.hyperme.events.wheel-sha256": "c" * 64 if change == "wheel" else wheel}}}))
 else:
     assert args[-1] == "{{json .Manifest}}"
-    print(json.dumps({"digest": "sha256:" + "e" * 64 if change == "existing" else digest}))
+    print(json.dumps({"digest": "sha256:" + "e" * 64 if change in {"existing", "replay-drift"} else digest}))
 '''
 
 
-@pytest.mark.parametrize("change", ["", "omitted", "same-existing", "admission", "revision", "digest", "ambiguous", "missing",
-                                    "wheel", "wrong-wheel-step", "missing-wheel", "duplicate-wheel", "existing"])
+@pytest.mark.parametrize("change", ["", "same-existing", "admission", "revision", "digest", "ambiguous", "missing",
+                                    "wheel", "wrong-wheel-step", "missing-wheel", "duplicate-wheel", "existing", "no-run", "two-runs", "replay", "replay-drift"])
 def test_stable_publisher_binds_the_exact_qualified_image(tmp_path, change):
-    script = dedent(WORKFLOW.read_text().split("        run: |\n", 1)[1])
+    script = dedent(WORKFLOW.read_text().split("        run: |\n", 1)[1].split("\n  receipt:", 1)[0])
     for command in ("gh", "docker", "skopeo"):
         fixture = tmp_path / command
         fixture.write_text(f"#!{sys.executable}\n{MOCK}")
@@ -95,11 +98,14 @@ def test_stable_publisher_binds_the_exact_qualified_image(tmp_path, change):
     digest = "sha256:" + hashlib.sha256(b"qualified registry manifest").hexdigest()
     env = dict(os.environ, PATH=str(tmp_path) + os.pathsep + os.environ["PATH"], RUNNER_TEMP=str(tmp_path),
                GITHUB_REPOSITORY="hyperme-sh/controlplane-events", GITHUB_ACTOR="fixture",
-               GH_TOKEN="test-token", VERSION="v0.1.1", DIGEST=digest, QUALIFICATION_RUN="72", ADMISSION_RUN="71",
-               GITHUB_STEP_SUMMARY=str(summary), COPIED=str(copied), CHANGE=change)
-    env["EXPECTED_DIGEST"] = "" if change == "omitted" else digest
+               GH_TOKEN="test-token", VERSION="v0.1.1", DIGEST=digest, SOURCE_REVISION="a" * 40,
+               STABLE_DIGEST=digest if change in {"replay", "replay-drift"} else "",
+               GITHUB_OUTPUT=str(tmp_path / "output"), GITHUB_STEP_SUMMARY=str(summary), COPIED=str(copied), CHANGE=change)
     result = subprocess.run(["bash", "-c", script], cwd=tmp_path, env=env, text=True, capture_output=True, timeout=10)
-    if change in {"", "omitted", "same-existing"}:
+    if change == "replay":
+        assert result.returncode == 0, result.stderr
+        assert "Verified the existing" in summary.read_text() and not copied.exists()
+    elif change in {"", "same-existing"}:
         assert result.returncode == 0, result.stderr
         assert json.loads(summary.read_text()) == {"version": "v0.1.1", "revision": "a" * 40, "digest": digest}
         assert copied.exists() is (change != "same-existing")
