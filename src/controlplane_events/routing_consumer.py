@@ -206,19 +206,19 @@ class RoutingControlPlaneConsumer:
     async def stop(self) -> None:
         self._stop.set()
         self._wakeup.set()
-        for task in (self._task, self._listen_task):
-            if task is None:
-                continue
+        tasks = [task for task in (self._task, self._listen_task) if task is not None]
+        for task in tasks:
             task.cancel()
-            try:
-                await task
-            except asyncio.CancelledError:
-                pass
-        self._task = None
-        self._listen_task = None
-        if self._engine is not None:
-            await self._engine.dispose()
-            self._engine = None
+        try:
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            for result in results:
+                if isinstance(result, BaseException) and not isinstance(result, asyncio.CancelledError):
+                    raise result
+        finally:
+            self._task = self._listen_task = None
+            if self._engine is not None:
+                await self._engine.dispose()
+                self._engine = None
         logger.info("Postgres event consumer stopped group=%s", self._group_id)
 
     async def _ensure_registered(self) -> bool:

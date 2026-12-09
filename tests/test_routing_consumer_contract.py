@@ -77,3 +77,32 @@ def test_strict_consumer_requires_boolean_configuration():
     from controlplane_events import RoutingControlPlaneConsumer
     with pytest.raises(ValueError, match='strict_delivery must be boolean'):
         RoutingControlPlaneConsumer('postgresql://unused@localhost/unused', [], 'test', {}, strict_delivery='false')
+
+
+def test_stop_propagates_caller_cancellation_and_disposes_engine():
+    from unittest.mock import AsyncMock
+    from controlplane_events.routing_consumer import RoutingControlPlaneConsumer
+
+    async def scenario():
+        consumer = RoutingControlPlaneConsumer("unused", [], "unit", {})
+        engine = consumer._engine = AsyncMock()
+        shutting_down = asyncio.Event()
+
+        async def worker():
+            try:
+                await asyncio.Event().wait()
+            finally:
+                shutting_down.set()
+                await asyncio.Event().wait()
+
+        task = consumer._task = asyncio.create_task(worker())
+        await asyncio.sleep(0)
+        stop = asyncio.create_task(consumer.stop())
+        await shutting_down.wait()
+        stop.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await stop
+        assert task.cancelled()
+        engine.dispose.assert_awaited_once()
+
+    asyncio.run(scenario())
