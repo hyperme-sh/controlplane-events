@@ -17,7 +17,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-http = ["fastapi>=0.165.0", "uvicorn>=0.55.0", "psycopg[binary]>=3.2"]
+http = ["fastapi>=0.165.2", "uvicorn>=0.55.0", "psycopg[binary]>=3.2"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/controlplane_events"]
@@ -28,9 +28,9 @@ include = ["src/controlplane_events", "LICENSE", "NOTICE"]
 
 [dependency-groups]
 dev = ["pytest>=8.4.0"]
-owner-tests = ["fastapi>=0.165.0", "httpx>=0.29.0", "psycopg[binary]>=3.2", "pytest-asyncio>=1.5.0"]
+owner-tests = ["fastapi>=0.165.2", "httpx>=0.29.0", "psycopg[binary]>=3.2", "pytest-asyncio>=1.5.0"]
 integration = [
-    "fastapi>=0.165.0",
+    "fastapi>=0.165.2",
     "httpx>=0.29.0",
     "controlplane-db",
     "psycopg[binary]>=3.2",
