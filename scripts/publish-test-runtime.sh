@@ -57,35 +57,52 @@ copy() {
 
 ghcr_version="$ghcr:$tag"
 acr_version="$acr:$tag"
+tagged_local=false
+source_image=
+cleanup() {
+  if [[ "$tagged_local" == true ]]; then
+    docker image rm "$ghcr_version" >/dev/null 2>&1 || true
+  fi
+  if [[ -n "$source_image" ]]; then
+    docker image rm "$source_image" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+
+checked_id=$(docker image inspect --format '{{.Id}}' "$EVENTS_BUILD_IMAGE")
 if source_digest=$(digest "$ghcr_version"); then
-  # Retries reuse the already-published bytes for this source revision.
-  skopeo inspect --authfile "$auth" --config "docker://$ghcr_version" |
-    jq -e --arg revision "$GITHUB_SHA" '.config.Labels["org.opencontainers.image.revision"] == $revision' >/dev/null
+  echo "Checking the existing TEST version $tag against the built image."
 else
   [[ $? == 3 ]]
   docker tag "$EVENTS_BUILD_IMAGE" "$ghcr_version"
-  trap 'docker image rm "$ghcr_version" >/dev/null 2>&1 || true' EXIT
+  tagged_local=true
   docker push "$ghcr_version"
   source_digest=$(digest "$ghcr_version")
 fi
+
+# Pin only this registry copy operation to the checked manifest. The deployed
+# reference stays a version tag. Reject indexes and verify the pulled layers.
+source_image="$ghcr@$source_digest"
+skopeo inspect --authfile "$auth" --raw "docker://$source_image" |
+  jq -e --arg checked "$checked_id" '.schemaVersion == 2 and (.layers | type == "array") and .config.digest == $checked' >/dev/null
+docker pull "$source_image"
+[[ "$(docker image inspect --format '{{.Id}}' "$source_image")" == "$checked_id" ]]
 
 if acr_digest=$(digest "$acr_version"); then
   [[ "$acr_digest" == "$source_digest" ]]
 else
   [[ $? == 3 ]]
-  copy "$ghcr_version" "$acr_version"
+  copy "$source_image" "$acr_version"
   [[ "$(digest "$acr_version")" == "$source_digest" ]]
 fi
 printf 'Published Events TEST %s at %s in GHCR and ACR\n' "$tag" "$GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
-printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
 
 current=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
 if [[ "$current" != "$GITHUB_SHA" ]]; then
   echo "A newer main exists; the immutable tag is published and moving aliases stay with main."
   exit 0
 fi
-copy "$ghcr_version" "$ghcr:latest"
-copy "$acr_version" "$acr:latest"
+copy "$source_image" "$ghcr:latest"
+copy "$acr@$source_digest" "$acr:latest"
 [[ "$(digest "$ghcr:latest")" == "$source_digest" ]]
 [[ "$(digest "$acr:latest")" == "$source_digest" ]]
-echo 'notify=true' >> "$GITHUB_OUTPUT"

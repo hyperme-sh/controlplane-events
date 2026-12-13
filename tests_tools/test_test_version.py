@@ -33,14 +33,13 @@ def test_package_version_must_be_stable(package_version):
         version.next_version(package_version, REVISION, [])
 
 
-def test_only_main_publishes_and_dispatches_after_mirror_verification():
+def test_only_main_publishes_the_checked_image():
     workflow = (ROOT / ".github/workflows/test-semver.yml").read_text()
     triggers = workflow.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
     assert triggers.strip() == "push:\n    branches: [main]"
     assert "github.repository == 'hyperme-sh/controlplane-events'" in workflow
     assert "github.ref == 'refs/heads/main'" in workflow
     assert "cancel-in-progress: false" in workflow and "queue: max" in workflow
-    assert workflow.index("bash scripts/publish-test-runtime.sh") < workflow.index("event_type=service-tag-published")
     assert workflow.index("bash scripts/check.sh") < workflow.index('selfhost/prepare-runtime.py --wheel')
     assert workflow.index('bash scripts/check-container.sh "$image"') < workflow.index("bash scripts/publish-test-runtime.sh")
     build, publish = workflow.split("\n  publish:\n", 1)
@@ -51,11 +50,12 @@ def test_only_main_publishes_and_dispatches_after_mirror_verification():
     assert "needs.build.outputs.image_ref" in publish
     assert "artifact-ids: ${{ needs.build.outputs.artifact_id }}" in publish
     assert publish.index("docker load") < publish.index("bash scripts/publish-test-runtime.sh")
-    assert workflow.count("steps.publish.outputs.notify == 'true'") == 2
-    assert "owner: FyberLabs" in workflow and "repositories: infra" in workflow
     script = (ROOT / "scripts/publish-test-runtime.sh").read_text()
     assert 'git_tag="test-$tag"' in script
     assert 'ghcr.io/hyperme-sh/controlplane-events/runtime-test' in script
     for reference in ('$acr_version', '$ghcr:latest', '$acr:latest'):
         assert f'$(digest "{reference}")' in script
-    assert script.index('$(digest "$acr:latest")') < script.index("echo 'notify=true'")
+    assert "repository_dispatch" not in workflow
+    assert '.config.digest == $checked' in script
+    assert script.index('docker pull "$source_image"') < script.index('copy "$source_image" "$acr_version"')
+    assert 'copy "$acr@$source_digest" "$acr:latest"' in script

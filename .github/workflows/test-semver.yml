@@ -107,40 +107,15 @@ jobs:
         env:
           AZURE_CLIENT_ID: ${{ vars.EVENTS_TEST_ACR_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.EVENTS_TEST_ACR_TENANT_ID }}
-          DISPATCH_APP_ID: ${{ vars.EVENTS_TEST_DISPATCH_APP_ID }}
-          DISPATCH_APP_KEY: ${{ secrets.EVENTS_TEST_DISPATCH_APP_PRIVATE_KEY }}
         run: |
           : "${AZURE_CLIENT_ID:?Configure the Events TEST ACR Writer client ID}"
           : "${AZURE_TENANT_ID:?Configure the Events TEST ACR Writer tenant ID}"
-          : "${DISPATCH_APP_ID:?Configure the Infra dispatch GitHub App ID}"
-          : "${DISPATCH_APP_KEY:?Configure the Infra dispatch GitHub App private key}"
       - name: Publish the TEST version and verify both registries
-        id: publish
         env:
           GH_TOKEN: ${{ github.token }}
           AZURE_CLIENT_ID: ${{ vars.EVENTS_TEST_ACR_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.EVENTS_TEST_ACR_TENANT_ID }}
         run: bash scripts/publish-test-runtime.sh
-      - name: Mint an Infra-only dispatch token
-        if: steps.publish.outputs.notify == 'true'
-        id: infra
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510
-        with:
-          app-id: ${{ vars.EVENTS_TEST_DISPATCH_APP_ID }}
-          private-key: ${{ secrets.EVENTS_TEST_DISPATCH_APP_PRIVATE_KEY }}
-          owner: FyberLabs
-          repositories: infra
-          permission-contents: write
-      - name: Request the Infra TEST rollout
-        if: steps.publish.outputs.notify == 'true'
-        env:
-          GH_TOKEN: ${{ steps.infra.outputs.token }}
-          VERSION_TAG: ${{ steps.publish.outputs.tag }}
-        run: |
-          gh api --method POST repos/FyberLabs/infra/dispatches \
-            -f event_type=service-tag-published \
-            -f 'client_payload[repo]=hyperme-sh/controlplane-events' \
-            -f "client_payload[tag]=$VERSION_TAG"
       - name: Remove local build files
         if: always()
         shell: bash
