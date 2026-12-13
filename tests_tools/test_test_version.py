@@ -43,6 +43,12 @@ def test_only_main_publishes_and_dispatches_after_mirror_verification():
     assert workflow.index("bash scripts/publish-test-runtime.sh") < workflow.index("event_type=service-tag-published")
     assert workflow.index("bash scripts/check.sh") < workflow.index('selfhost/prepare-runtime.py --wheel')
     assert workflow.index('bash scripts/check-container.sh "$image"') < workflow.index("bash scripts/publish-test-runtime.sh")
+    build, publish = workflow.split("\n  publish:\n", 1)
+    assert "contents: read" in build and "contents: write" not in build
+    assert "needs: build" in publish and "contents: write" in publish
+    assert "scripts/check.sh" not in publish
+    assert "needs.build.outputs.image_id" in publish
+    assert publish.index("docker load") < publish.index("bash scripts/publish-test-runtime.sh")
     assert workflow.count("steps.publish.outputs.notify == 'true'") == 2
     assert "owner: FyberLabs" in workflow and "repositories: infra" in workflow
     script = (ROOT / "scripts/publish-test-runtime.sh").read_text()

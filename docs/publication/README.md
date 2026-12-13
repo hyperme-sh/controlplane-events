@@ -21,8 +21,9 @@ bounded ZIP/wheel members, without executing old code. Hidden/deleted refs,
 remote LFS bytes and external archives are outside that scan. Findings are review
 records, not publication clearance; exact-byte scanner exceptions require review.
 
-GHCR uses moving TEST channels when activated. Integration/e2e remains nightly.
-No Actions uploads, visibility changes or history rewrites are introduced.
+The semver publisher transfers only the checked container image from the
+read-only build job to its publishing job in the same Actions run. The image
+archive expires after one day. Integration and end-to-end runs remain in nightly CI.
 
 ## Historical content and retained images
 
