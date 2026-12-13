@@ -1,0 +1,128 @@
+name: Events TEST image publication
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+concurrency:
+  group: events-test-runtime-publication
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  build:
+    if: github.repository == 'hyperme-sh/controlplane-events' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+    outputs:
+      image_id: ${{ steps.image.outputs.id }}
+      image_ref: ${{ steps.image.outputs.ref }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          enable-cache: false
+          version: '0.13.4'
+          python-version: '3.13'
+      - name: Check and build the Events runtime
+        id: image
+        shell: bash
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/events-test.XXXXXXXX")
+          image="events-test-preparation:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          printf 'EVENTS_BUILD_DIR=%s\nEVENTS_BUILD_IMAGE=%s\n' "$work" "$image" >> "$GITHUB_ENV"
+          bash scripts/anonymous-command.sh env RELEASE_ARTIFACT_DIR="$work/dist" bash scripts/check.sh
+          wheels=("$work"/dist/controlplane_events-*-py3-none-any.whl)
+          [[ ${#wheels[@]} == 1 && -f "${wheels[0]}" ]]
+          wheel_name=${wheels[0]##*/}
+          version=${wheel_name#controlplane_events-}
+          version=${version%-py3-none-any.whl}
+          wheel_digest=$(sha256sum "${wheels[0]}" | cut -d' ' -f1)
+          python3 selfhost/prepare-runtime.py --wheel "${wheels[0]}" --output "$work/context"
+          docker build -f Dockerfile --build-arg PACKAGE_VERSION="$version" \
+            --build-arg WHEEL_SHA256="$wheel_digest" --build-arg SOURCE_SHA="$GITHUB_SHA" \
+            -t "$image" "$work/context"
+          bash scripts/check-container.sh "$image"
+          printf 'id=%s\n' "$(docker image inspect --format '{{.Id}}' "$image")" >> "$GITHUB_OUTPUT"
+          printf 'ref=%s\n' "$image" >> "$GITHUB_OUTPUT"
+          docker save "$image" -o "$work/image.tar"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: upload
+        with:
+          name: events-test-image-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.EVENTS_BUILD_DIR }}/image.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Remove local build files
+        if: always()
+        shell: bash
+        run: |
+          if [[ -n "${EVENTS_BUILD_IMAGE:-}" ]]; then
+            docker image rm "$EVENTS_BUILD_IMAGE" >/dev/null 2>&1 || true
+          fi
+          if [[ "${EVENTS_BUILD_DIR:-}" == "$RUNNER_TEMP"/events-test.* ]]; then
+            rm -rf -- "$EVENTS_BUILD_DIR"
+          fi
+
+  publish:
+    needs: build
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Prepare the isolated publication workspace
+        run: echo "EVENTS_BUILD_DIR=$(mktemp -d "$RUNNER_TEMP/events-test.XXXXXXXX")" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact_id }}
+          path: ${{ env.EVENTS_BUILD_DIR }}
+      - name: Load the exact checked image
+        env:
+          EXPECTED_IMAGE_ID: ${{ needs.build.outputs.image_id }}
+          EXPECTED_IMAGE_REF: ${{ needs.build.outputs.image_ref }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_IMAGE_ID" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$EXPECTED_IMAGE_REF" =~ ^events-test-preparation:[0-9]+-[0-9]+$ ]]
+          image="$EXPECTED_IMAGE_REF"
+          printf 'EVENTS_BUILD_IMAGE=%s\n' "$image" >> "$GITHUB_ENV"
+          docker load --input "$EVENTS_BUILD_DIR/image.tar"
+          [[ "$(docker image inspect --format '{{.Id}}' "$image")" == "$EXPECTED_IMAGE_ID" ]]
+          [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")" == "$GITHUB_SHA" ]]
+      - name: Validate publisher configuration
+        env:
+          AZURE_CLIENT_ID: ${{ vars.EVENTS_TEST_ACR_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.EVENTS_TEST_ACR_TENANT_ID }}
+        run: |
+          : "${AZURE_CLIENT_ID:?Configure the Events TEST ACR Writer client ID}"
+          : "${AZURE_TENANT_ID:?Configure the Events TEST ACR Writer tenant ID}"
+      - name: Publish the TEST version and verify both registries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AZURE_CLIENT_ID: ${{ vars.EVENTS_TEST_ACR_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.EVENTS_TEST_ACR_TENANT_ID }}
+        run: bash scripts/publish-test-runtime.sh
+      - name: Remove local build files
+        if: always()
+        shell: bash
+        run: |
+          if [[ -n "${EVENTS_BUILD_IMAGE:-}" ]]; then
+            docker image rm "$EVENTS_BUILD_IMAGE" >/dev/null 2>&1 || true
+          fi
+          if [[ "${EVENTS_BUILD_DIR:-}" == "$RUNNER_TEMP"/events-test.* ]]; then
+            rm -rf -- "$EVENTS_BUILD_DIR"
+          fi
