@@ -15,14 +15,16 @@ def next_version(package_version: str, revision: str, tags: list[tuple[str, str]
         raise ValueError("Expected a stable package version and full source revision")
 
     line = version[1]
-    tag_pattern = re.compile(rf"v{re.escape(line)}\.({NUMBER})")
-    patches = {}
+    tag_pattern = re.compile(rf"(test-)?v{re.escape(line)}\.({NUMBER})")
+    patches = []
+    existing = []
     for name, commit in tags:
         match = tag_pattern.fullmatch(name)
         if match:
-            patches[int(match[1])] = commit
-
-    existing = [patch for patch, commit in patches.items() if commit == revision]
+            patch = int(match[2])
+            patches.append(patch)
+            if match[1] and commit == revision:
+                existing.append(patch)
     patch = max(existing) if existing else max(patches, default=-1) + 1
     return f"v{line}.{patch}"
 

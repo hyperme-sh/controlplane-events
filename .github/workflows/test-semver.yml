@@ -27,14 +27,14 @@ jobs:
           enable-cache: false
           version: '0.13.4'
           python-version: '3.13'
-      - name: Build the Events runtime
+      - name: Check and build the Events runtime
         shell: bash
         run: |
           set -euo pipefail
           work=$(mktemp -d "$RUNNER_TEMP/events-test.XXXXXXXX")
           image="events-test-preparation:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           printf 'EVENTS_BUILD_DIR=%s\nEVENTS_BUILD_IMAGE=%s\n' "$work" "$image" >> "$GITHUB_ENV"
-          uv build --wheel --no-sources --out-dir "$work/dist"
+          bash scripts/anonymous-command.sh env RELEASE_ARTIFACT_DIR="$work/dist" bash scripts/check.sh
           wheels=("$work"/dist/controlplane_events-*-py3-none-any.whl)
           [[ ${#wheels[@]} == 1 && -f "${wheels[0]}" ]]
           wheel_name=${wheels[0]##*/}
@@ -45,6 +45,7 @@ jobs:
           docker build -f Dockerfile --build-arg PACKAGE_VERSION="$version" \
             --build-arg WHEEL_SHA256="$wheel_digest" --build-arg SOURCE_SHA="$GITHUB_SHA" \
             -t "$image" "$work/context"
+          bash scripts/check-container.sh "$image"
       - name: Validate publisher configuration
         env:
           AZURE_CLIENT_ID: ${{ vars.EVENTS_TEST_ACR_CLIENT_ID }}

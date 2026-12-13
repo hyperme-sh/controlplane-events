@@ -2,7 +2,7 @@
 # Publish an immutable TEST version and verify the two registry copies.
 set -euo pipefail
 
-ghcr=ghcr.io/hyperme-sh/controlplane-events/runtime
+ghcr=ghcr.io/hyperme-sh/controlplane-events/runtime-test
 acr_server=acrfybercg47.azurecr.io
 acr="$acr_server/controlplane-events"
 command -v skopeo >/dev/null
@@ -30,10 +30,11 @@ printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --pass
 tags_file="$EVENTS_BUILD_DIR/tags.tsv"
 gh api --paginate "repos/$GITHUB_REPOSITORY/tags?per_page=100" --jq '.[] | [.name, .commit.sha] | @tsv' > "$tags_file"
 tag=$(python3 scripts/next_test_version.py "$GITHUB_SHA" < "$tags_file")
-reserved_revision=$(awk -F '\t' -v tag="$tag" '$1 == tag {print $2}' "$tags_file")
+git_tag="test-$tag"
+reserved_revision=$(awk -F '\t' -v tag="$git_tag" '$1 == tag {print $2}' "$tags_file")
 if [[ -z "$reserved_revision" ]]; then
   gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
-    -f "ref=refs/tags/$tag" -f "sha=$GITHUB_SHA" >/dev/null
+    -f "ref=refs/tags/$git_tag" -f "sha=$GITHUB_SHA" >/dev/null
 else
   [[ "$reserved_revision" == "$GITHUB_SHA" ]]
 fi

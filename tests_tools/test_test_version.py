@@ -18,7 +18,8 @@ OTHER = "b" * 40
     [
         ([], "v0.1.0"),
         ([("v0.1.9", OTHER), ("v0.1.10", OTHER), ("v0.2.42", OTHER)], "v0.1.11"),
-        ([("v0.1.3", REVISION), ("v0.1.4", OTHER)], "v0.1.3"),
+        ([("test-v0.1.3", REVISION), ("v0.1.4", OTHER)], "v0.1.3"),
+        ([("v0.1.3", REVISION), ("test-v0.1.4", OTHER)], "v0.1.5"),
         ([("v0.1.5-test", OTHER), ("v0.1.05", OTHER), ("test", OTHER)], "v0.1.0"),
     ],
 )
@@ -40,9 +41,13 @@ def test_only_main_publishes_and_dispatches_after_mirror_verification():
     assert "github.ref == 'refs/heads/main'" in workflow
     assert "cancel-in-progress: false" in workflow and "queue: max" in workflow
     assert workflow.index("bash scripts/publish-test-runtime.sh") < workflow.index("event_type=service-tag-published")
+    assert workflow.index("bash scripts/check.sh") < workflow.index('selfhost/prepare-runtime.py --wheel')
+    assert workflow.index('bash scripts/check-container.sh "$image"') < workflow.index("bash scripts/publish-test-runtime.sh")
     assert workflow.count("steps.publish.outputs.notify == 'true'") == 2
     assert "owner: FyberLabs" in workflow and "repositories: infra" in workflow
     script = (ROOT / "scripts/publish-test-runtime.sh").read_text()
+    assert 'git_tag="test-$tag"' in script
+    assert 'ghcr.io/hyperme-sh/controlplane-events/runtime-test' in script
     for reference in ('$acr_version', '$ghcr:latest', '$acr:latest'):
         assert f'$(digest "{reference}")' in script
     assert script.index('$(digest "$acr:latest")') < script.index("echo 'notify=true'")
