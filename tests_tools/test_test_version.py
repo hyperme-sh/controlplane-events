@@ -48,6 +48,8 @@ def test_only_main_publishes_and_dispatches_after_mirror_verification():
     assert "needs: build" in publish and "contents: write" in publish
     assert "scripts/check.sh" not in publish
     assert "needs.build.outputs.image_id" in publish
+    assert "needs.build.outputs.image_ref" in publish
+    assert "artifact-ids: ${{ needs.build.outputs.artifact_id }}" in publish
     assert publish.index("docker load") < publish.index("bash scripts/publish-test-runtime.sh")
     assert workflow.count("steps.publish.outputs.notify == 'true'") == 2
     assert "owner: FyberLabs" in workflow and "repositories: infra" in workflow
