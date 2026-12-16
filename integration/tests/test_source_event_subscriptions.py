@@ -26,7 +26,7 @@ SOURCE = "payment-service-deposit-outbox"
 
 @pytest.fixture(scope="module")
 def source_database(require_docker):
-    with PostgresContainer("postgres:16-alpine@sha256:20edbde7749f822887a1a022ad526fde0a47d6b2be9a8364433605cf65099416", driver="psycopg") as pg:
+    with PostgresContainer("postgres:17.12-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428", driver="psycopg") as pg:
         url = normalize_sync_sqlalchemy_url(pg.get_connection_url())
         engine = create_engine(url)
         with engine.begin() as db:
@@ -379,7 +379,7 @@ async def test_cursor_reset_filters_updates_and_backfill(source_database, source
 
 
 def test_first_old_image_registration_keeps_reserved_deposit_source(require_docker):
-    with PostgresContainer("postgres:16-alpine@sha256:20edbde7749f822887a1a022ad526fde0a47d6b2be9a8364433605cf65099416", driver="psycopg") as pg:
+    with PostgresContainer("postgres:17.12-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428", driver="psycopg") as pg:
         url = normalize_sync_sqlalchemy_url(pg.get_connection_url())
         migrations.upgrade(url, chains=["events"])
         engine = create_engine(url)
@@ -407,7 +407,7 @@ def test_concurrent_index_preflight_allows_publishers_and_is_required_for_existi
     import time
     from sqlalchemy import event
 
-    with PostgresContainer("postgres:16-alpine@sha256:20edbde7749f822887a1a022ad526fde0a47d6b2be9a8364433605cf65099416", driver="psycopg") as pg:
+    with PostgresContainer("postgres:17.12-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428", driver="psycopg") as pg:
         url = normalize_sync_sqlalchemy_url(pg.get_connection_url())
         migrations.upgrade(url, chains=["events"], baseline_only=True)
         engine = create_engine(url)
