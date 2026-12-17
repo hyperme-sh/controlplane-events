@@ -13,7 +13,7 @@ def require_docker():
 @pytest.fixture(scope='session')
 def migrated_postgres(require_docker):
     with PostgresContainer(
-        'postgres:16-alpine@sha256:20edbde7749f822887a1a022ad526fde0a47d6b2be9a8364433605cf65099416',
+        'postgres:17.12-alpine@sha256:af0fdbc877fc571fd90e131fc083cd84b6ab35e2123a34192592c016cffb8428',
         driver='psycopg',
     ) as pg:
         url = pg.get_connection_url()
