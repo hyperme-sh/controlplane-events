@@ -85,7 +85,7 @@ jobs:
           persist-credentials: false
       - name: Prepare the isolated publication workspace
         run: echo "EVENTS_BUILD_DIR=$(mktemp -d "$RUNNER_TEMP/events-test.XXXXXXXX")" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           artifact-ids: ${{ needs.build.outputs.artifact_id }}
           path: ${{ env.EVENTS_BUILD_DIR }}
