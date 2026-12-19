@@ -37,7 +37,8 @@ if name == "gh":
         if change == "duplicate-wheel":
             print(record)
     elif args[0] == "run":
-        row = {"published": registry + ":latest", "revision": revision,
+        published_suffix = ":test" if change == "historical-test" else ":latest"
+        row = {"published": registry + published_suffix, "revision": revision,
                "registry_digests": [registry + "@" + (digest if change != "digest" else "sha256:" + "d" * 64)]}
         if change == "ambiguous":
             row["registry_digests"].append(registry + "@sha256:" + "a" * 64)
@@ -86,7 +87,7 @@ else:
 '''
 
 
-@pytest.mark.parametrize("change", ["", "same-existing", "admission", "revision", "digest", "ambiguous", "missing",
+@pytest.mark.parametrize("change", ["", "historical-test", "same-existing", "admission", "revision", "digest", "ambiguous", "missing",
                                     "wheel", "wrong-wheel-step", "missing-wheel", "duplicate-wheel", "existing", "no-run", "two-runs", "replay", "replay-drift"])
 def test_stable_publisher_binds_the_exact_qualified_image(tmp_path, change):
     script = dedent(WORKFLOW.read_text().split("        run: |\n", 1)[1].split("\n  receipt:", 1)[0])
@@ -105,13 +106,31 @@ def test_stable_publisher_binds_the_exact_qualified_image(tmp_path, change):
     if change == "replay":
         assert result.returncode == 0, result.stderr
         assert "Verified the existing" in summary.read_text() and not copied.exists()
-    elif change in {"", "same-existing"}:
+    elif change in {"", "historical-test", "same-existing"}:
         assert result.returncode == 0, result.stderr
         assert json.loads(summary.read_text()) == {"version": "v0.1.1", "revision": "a" * 40, "digest": digest}
         assert copied.exists() is (change != "same-existing")
     else:
         assert result.returncode != 0
         assert not copied.exists() and not summary.exists()
+
+
+def test_qualification_log_filter_accepts_latest_and_legacy_test_publication():
+    workflow = WORKFLOW.read_text()
+    anchor = "sed -nE 's/^.*(\\{\"published\":.*\\})\\r?$/\\1/p' |\n            jq -ers"
+    block = workflow.split(anchor, 1)[1]
+    digest_filter = block.split("\n            ')", 1)[0].split("'", 1)[1]
+    repo = "ghcr.io/hyperme-sh/controlplane-events/runtime"
+    revision = "a" * 40
+    digest = "sha256:" + "b" * 64
+    jq_args = ["jq", "-ers", "--arg", "repo", repo, "--arg", "revision", revision, digest_filter]
+    for published_suffix in (":latest", ":test"):
+        record = json.dumps(
+            {"published": repo + published_suffix, "revision": revision,
+             "registry_digests": [repo + "@" + digest]}
+        )
+        result = subprocess.run(jq_args, input=record + "\n", text=True, capture_output=True, check=True)
+        assert result.stdout.strip() == digest
 
 
 @pytest.mark.parametrize("requested,expected", [("v0.1.1", "v0.1.1"), ("0.1.1", "v0.1.1"),
