@@ -37,7 +37,7 @@ if name == "gh":
         if change == "duplicate-wheel":
             print(record)
     elif args[0] == "run":
-        row = {"published": registry + ":test", "revision": revision,
+        row = {"published": registry + ":latest", "revision": revision,
                "registry_digests": [registry + "@" + (digest if change != "digest" else "sha256:" + "d" * 64)]}
         if change == "ambiguous":
             row["registry_digests"].append(registry + "@sha256:" + "a" * 64)
