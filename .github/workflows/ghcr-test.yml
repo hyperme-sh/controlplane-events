@@ -78,12 +78,12 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           unset GHCR_TOKEN
           image_id=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["image_id"])' "$RELEASE_ARTIFACT_DIR/image.json")
-          python3 scripts/publish_container.py --revision "$GITHUB_SHA" --image-id "$image_id" --channel test --publish
+          python3 scripts/publish_container.py --revision "$GITHUB_SHA" --image-id "$image_id" --channel latest --publish
           repository=ghcr.io/hyperme-sh/controlplane-events/runtime
           candidate="$repository:sha-$GITHUB_SHA"
-          docker buildx imagetools create --prefer-index=false --tag "$candidate" "$repository:test"
+          docker buildx imagetools create --prefer-index=false --tag "$candidate" "$repository:latest"
           test "$(docker buildx imagetools inspect "$candidate" --format '{{.Manifest.Digest}}')" = \
-            "$(docker buildx imagetools inspect "$repository:test" --format '{{.Manifest.Digest}}')"
+            "$(docker buildx imagetools inspect "$repository:latest" --format '{{.Manifest.Digest}}')"
       - name: Remove qualified local image
         if: always()
         run: |

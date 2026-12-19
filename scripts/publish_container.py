@@ -12,10 +12,10 @@ def publication_plan(revision, image_id, channel, version=None):
         raise ValueError('Expected full qualified source revision')
     if not re.fullmatch(r'sha256:[0-9a-f]{64}', image_id):
         raise ValueError('Expected qualified local image ID')
-    if channel == 'test' and version is None:
-        tags = ['test']
+    if channel == 'latest' and version is None:
+        tags = ['latest']
     else:
-        raise ValueError('Only the moving test channel is authorized')
+        raise ValueError('Only the moving latest channel is authorized')
     return {'image_id': image_id, 'revision': revision,
             'targets': [REGISTRY_IMAGE + ':' + tag for tag in tags]}
 
@@ -49,7 +49,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--revision', required=True)
     parser.add_argument('--image-id', required=True)
-    parser.add_argument('--channel', choices=['test'], required=True)
+    parser.add_argument('--channel', choices=['latest'], required=True)
     parser.add_argument('--version')
     parser.add_argument('--publish', action='store_true')
     args = parser.parse_args()
