@@ -381,8 +381,8 @@ rebuilt-source contracts remain internal validation; normal CI uploads no
 packages or test reports to Actions and retains no release output. Results
 remain in job logs.
 
-Distribution preparation follows FyberLabs/infra#993: GHCR containers, moving
-TEST channels and nightly integration/e2e. Owner/dependency notices, history
+Distribution preparation follows FyberLabs/infra#993: GHCR containers, `:latest`
+on main merge and nightly integration/e2e. Owner/dependency notices, history
 checks and GHCR image preparation run in CI. Retained-image review and GHCR
 activation remain follow-ups. No third-party source
 archives are bundled for redistribution. Event contracts, wire bytes, versions
