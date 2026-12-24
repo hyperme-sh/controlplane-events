@@ -17,7 +17,7 @@ import sys
 
 command = Path(sys.argv[0]).name
 args = sys.argv[1:]
-server = "acrfybercg47.azurecr.io"
+server = "fixtureacr.azurecr.io"
 endpoint = f"https://{server}"
 repository = "archive"
 digest = os.environ["DIGEST"]
@@ -109,6 +109,7 @@ def run_case(tmp_path, mismatch):
         "SOURCE_REVISION": "f" * 40,
         "GITHUB_REPOSITORY": "hyperme-sh/controlplane-events",
         "VERSION_TAG": "v0.1.1",
+        "ACR_NAME": "fixtureacr",
         "ACR_TENANT": "test-tenant",
         "GH_TOKEN": "test-gh-token",
         "GITHUB_ACTOR": "test-actor",
@@ -126,4 +127,4 @@ def run_case(tmp_path, mismatch):
     if mismatch:
         assert not summary.exists()
     else:
-        assert "Verified acrfybercg47.azurecr.io/archive:v0.1.1" in summary.read_text()
+        assert "Verified fixtureacr.azurecr.io/archive:v0.1.1" in summary.read_text()

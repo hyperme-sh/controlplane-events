@@ -72,6 +72,7 @@ jobs:
         env:
           DIGEST: ${{ needs.qualify.outputs.digest }}
           SOURCE_REVISION: ${{ needs.qualify.outputs.revision }}
+          ACR_NAME: ${{ vars.ACR_NAME }}
           ACR_TENANT: ${{ vars.ARCHIVE_AZURE_TENANT_ID }}
         shell: bash
         run: |
@@ -80,7 +81,9 @@ jobs:
           [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
           [[ "$SOURCE_REVISION" =~ ^[a-f0-9]{40}$ ]]
           [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2F$VERSION_TAG" --jq .sha)" == "$SOURCE_REVISION" ]]
-          registry=acrfybercg47
+          : "${ACR_NAME:?}"
+          [[ "$ACR_NAME" =~ ^[a-z0-9]{5,50}$ ]]
+          registry="$ACR_NAME"
           server="$registry.azurecr.io"
           source="ghcr.io/hyperme-sh/controlplane-events/runtime"
           repository=archive
