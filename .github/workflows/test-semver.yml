@@ -115,6 +115,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           AZURE_CLIENT_ID: ${{ vars.EVENTS_TEST_ACR_CLIENT_ID }}
           AZURE_TENANT_ID: ${{ vars.EVENTS_TEST_ACR_TENANT_ID }}
+          ACR_NAME: ${{ vars.ACR_NAME }}
         run: bash scripts/publish-test-runtime.sh
       - name: Remove local build files
         if: always()

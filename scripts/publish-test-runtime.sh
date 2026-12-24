@@ -3,7 +3,9 @@
 set -euo pipefail
 
 ghcr=ghcr.io/hyperme-sh/controlplane-events/runtime-test
-acr_server=acrfybercg47.azurecr.io
+: "${ACR_NAME:?}"
+[[ "$ACR_NAME" =~ ^[a-z0-9]{5,50}$ ]]
+acr_server="${ACR_NAME}.azurecr.io"
 acr="$acr_server/controlplane-events"
 command -v skopeo >/dev/null
 export DOCKER_CONFIG="$EVENTS_BUILD_DIR/docker"
