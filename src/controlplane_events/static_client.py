@@ -36,8 +36,11 @@ class Delivery(Subscription):
     event: dict
 
 
-class Binding(Body):
+class Account(Body):
     destination: Literal["farcaster", "atproto", "nostr"]
+
+
+class Binding(Account):
     account: UUID
     grant: UUID
 
@@ -51,7 +54,7 @@ class Post(Binding):
 
 
 ROOMS = {"subscribe": Room, "list": Room, "remove": Subscription, "inbox": Inbox, "receive": Delivery}
-SOCIAL = {"consent": Consent, "revoke": Binding, "post": Post}
+SOCIAL = {"account": Account, "consent": Consent, "revoke": Binding, "post": Post}
 
 
 def parse(model, raw):
@@ -94,6 +97,9 @@ async def room_call(ports, op, actor, body):
 
 
 async def social_call(ports, op, actor, body):
+    if op == "account":
+        account = ports.account_id(actor, body.destination)
+        return {"account": str(account), "captureOnly": True}
     data = body.model_dump(mode="json", exclude={"text"})
     data.update(tenant=str(ports.tenant), principal=actor)
     if op == "revoke":
@@ -105,13 +111,13 @@ async def social_call(ports, op, actor, body):
         return await ports.plane("social-grants", op, data)
     if not body.text.strip() or len(body.text.encode()) > 1024:
         raise HTTPException(422, "Invalid content")
-    if await ports.take_post_slot(ports.tenant, actor, body.destination) is not True:
-        raise HTTPException(429, "Posting limit")
     decision = await ports.plane("social-grants", "check", data)
     if decision.get("allowed") is not True:
         raise HTTPException(403, "Consent required")
+    if await ports.take_post_slot(ports.tenant, actor, body.destination) is not True:
+        raise HTTPException(429, "Posting limit")
     await publish(account, body.destination, body.text)
-    return {"posted": True}
+    return {"captured": True}
 
 
 async def publish(account, destination, text):

@@ -61,7 +61,7 @@ async def authenticated_delivery(request: Request, tokens: dict) -> Delivery:
         raise HTTPException(400, 'Delivery body is not a valid event') from None
 
 
-def create_app(*, engine=None, producers=None, forward=None, parity=None):
+def create_app(*, engine=None, producers=None, forward=None):
     owned_engine=engine is None
     @asynccontextmanager
     async def lifespan(app):
@@ -97,9 +97,6 @@ def create_app(*, engine=None, producers=None, forward=None, parity=None):
         finally:
             if owned_engine:app.state.engine.dispose()
     app=FastAPI(lifespan=lifespan)
-    if parity is not None:
-        from controlplane_events.static_client import routes
-        app.include_router(routes(parity, read_limited_body))
 
     @app.get('/health/ready')
     def ready(request:Request):

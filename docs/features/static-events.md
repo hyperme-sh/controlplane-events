@@ -3,7 +3,7 @@
 [Plane handoff order](https://github.com/hyperme-sh/docs/blob/main/architecture/delivery-shapes.md)
 and [TEST spec](https://github.com/hyperme-sh/spanopticon/pull/262).
 
-The inbox factory only mounts these POST endpoints with a trusted parity adapter.
+Only the separate TEST fixture factory mounts these endpoints.
 Its browser method must verify issuer, audience, client, active tenant, operation
 scope and enrolled SEA principal. Its room_access method checks current forum
 and room rights. Its plane method uses separate private service credentials
@@ -28,3 +28,16 @@ No adapter is installed by default. No live provider qualification is implied.
 Use controlplane_events.static_plane.Plane as the plane callable, with a private
 HTTPS origin and separate room_token and social_token credentials. The adapter
 selects credentials by family, refuses redirects and limits response size.
+
+### Isolated TEST adapter
+
+Run controlplane_events.fixture:create_fixture with a single worker. This
+requires S3RCH_ACCESS_ENV=test-vm-synthetic, KEYCLOAK_ISSUER set to the
+TEST realm, S3RCH_SPANOPTICON_TENANT_ID, EVENTS_PLANE_ORIGIN, the two Plane
+tokens and ROOM_SENDER_KEY. The only rooms eligible for delivery are
+fixture-prefixed rooms with explicit current SEA membership in the read-only
+/run/fixtures/rooms.json map. No real forum or room can be subscribed.
+The social account operation accepts destination only. It derives a synthetic
+account per tenant, enrolled principal and destination. All three transports
+are memory captures. There is no provider client or signing credential.
+Only one capture per actor and destination every ten seconds is allowed.

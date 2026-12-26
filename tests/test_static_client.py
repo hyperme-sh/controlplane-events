@@ -56,7 +56,7 @@ def test_consent_and_revocation(destination):
     ports = SimpleNamespace(tenant=uuid4(), plane=AsyncMock(side_effect=[{"allowed": True}, {"allowed": False}]),
                             owned_account=AsyncMock(return_value=user), take_post_slot=AsyncMock(return_value=True))
     body = Post(destination=destination, account=uuid4(), grant=uuid4(), text="fixture")
-    assert asyncio.run(social_call(ports, "post", ACTOR, body)) == {"posted": True}
+    assert asyncio.run(social_call(ports, "post", ACTOR, body)) == {"captured": True}
     assert "text" not in ports.plane.await_args.args[2]
     with pytest.raises(HTTPException) as caught:
         asyncio.run(social_call(ports, "post", ACTOR, body))
@@ -96,3 +96,41 @@ def test_delivery_stops_after_two_retries():
     assert caught.value.status_code == 503
     assert ports.plane.await_count == ports.room_access.await_count == 3
     assert all(call == ports.plane.await_args for call in ports.plane.await_args_list)
+
+
+def test_fixture_browser_and_room_revocation(tmp_path):
+    import json
+    from starlette.requests import Request
+    from controlplane_events.fixture import TestPorts
+
+    tenant = uuid4()
+    roster = tmp_path / "rooms.json"
+    ports = TestPorts(tenant, AsyncMock(), uuid4().bytes + uuid4().bytes, roster)
+    request = Request({"type": "http", "headers": [
+        (b"x-tenant-id", str(tenant).encode()), (b"authorization", b"Bearer fixture")]})
+    ports.verify = AsyncMock(return_value=dict(azp="s3rch-web", typ="Bearer", principal=ACTOR,
+                                             currentKey=ACTOR, scope="social:account", sub="fixture"))
+    assert asyncio.run(ports.browser(request, tenant, "social:account")) == ACTOR
+    with pytest.raises(HTTPException):
+        asyncio.run(ports.browser(request, tenant, "social:post"))
+    roster.write_text(json.dumps({"fixture-one": [ACTOR]}))
+    assert asyncio.run(ports.room_access(tenant, ACTOR, "fixture-one", "receive"))
+    roster.write_text("{}")
+    assert not asyncio.run(ports.room_access(tenant, ACTOR, "fixture-one", "receive"))
+
+
+@pytest.mark.parametrize("destination", ["nostr", "atproto", "farcaster"])
+def test_capture_never_contacts_a_provider(destination, tmp_path):
+    from controlplane_events.fixture import TestPorts
+    tenant = uuid4()
+    ports = TestPorts(tenant, AsyncMock(return_value={"allowed": True}), uuid4().bytes * 2, tmp_path)
+    account = ports.account_id(ACTOR, destination)
+    body = Post(destination=destination, account=account, grant=uuid4(), text="fixture")
+    assert asyncio.run(social_call(ports, "post", ACTOR, body)) == {"captured": True}
+    with pytest.raises(HTTPException) as denied:
+        asyncio.run(social_call(ports, "post", ACTOR.upper(), body))
+    assert denied.value.status_code == 403
+    with pytest.raises(HTTPException) as limited:
+        asyncio.run(social_call(ports, "post", ACTOR, body))
+    assert limited.value.status_code == 429
+    assert len(ports.captures) == 1 and ports.captures[0][:2] == (account, destination)
