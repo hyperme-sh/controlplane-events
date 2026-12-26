@@ -24,3 +24,7 @@ take_post_slot from a shared limiter and authenticated cast, create_record
 and sign_and_relay transports. No automatic provider retry. Revoking Plane
 consent stops subsequent checks. Disconnect provider credentials separately.
 No adapter is installed by default. No live provider qualification is implied.
+
+Use controlplane_events.static_plane.Plane as the plane callable, with a private
+HTTPS origin and separate room_token and social_token credentials. The adapter
+selects credentials by family, refuses redirects and limits response size.

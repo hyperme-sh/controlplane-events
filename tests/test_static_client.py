@@ -64,3 +64,24 @@ def test_consent_and_revocation(destination):
     assert [user.cast.await_count, user.create_record.await_count, user.sign_and_relay.await_count] == [
         int(destination == key) for key in ("farcaster", "atproto", "nostr")
     ]
+
+
+def test_plane_uses_private_authority_and_rejects_redirects(monkeypatch):
+    from unittest.mock import Mock
+    from controlplane_events import static_plane
+    transport = Mock()
+    monkeypatch.setattr(static_plane, "HTTPSConnection", transport)
+    connection = transport.return_value
+    response = connection.getresponse.return_value
+    response.status = 200
+    response.read.return_value = b'{"allowed":true}'
+    plane = static_plane.Plane("https://plane.invalid", room_token="room", social_token="social")
+    assert asyncio.run(plane("social-grants", "check", {})) == {"allowed": True}
+    assert connection.request.call_args.kwargs["headers"]["Authorization"] == "Bearer social"
+    response.status = 307
+    with pytest.raises(HTTPException):
+        asyncio.run(plane("room-webhooks", "inbox", {}))
+    assert connection.request.call_args.kwargs["headers"]["Authorization"] == "Bearer room"
+    assert connection.request.call_count == connection.close.call_count == 2
+    with pytest.raises(ValueError):
+        asyncio.run(plane("social-grants", "inbox", {}))
