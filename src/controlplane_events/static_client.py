@@ -80,7 +80,8 @@ async def room_call(ports, op, actor, body):
         if op == "subscribe":
             data["recipient"] = actor
     data["tenant"] = str(ports.tenant)
-    for attempt in range(3):
+    attempt = 0
+    while True:
         if await ports.room_access(ports.tenant, actor, body.room, op) is not True:
             raise HTTPException(403, "Room access denied")
         try:
@@ -89,6 +90,7 @@ async def room_call(ports, op, actor, body):
             if op != "receive" or attempt == 2 or exc.status_code not in (502, 503, 504):
                 raise
             await asyncio.sleep(0.1 * 2**attempt)
+            attempt += 1
 
 
 async def social_call(ports, op, actor, body):

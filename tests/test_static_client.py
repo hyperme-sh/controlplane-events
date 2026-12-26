@@ -85,3 +85,14 @@ def test_plane_uses_private_authority_and_rejects_redirects(monkeypatch):
     assert connection.request.call_count == connection.close.call_count == 2
     with pytest.raises(ValueError):
         asyncio.run(plane("social-grants", "inbox", {}))
+
+
+def test_delivery_stops_after_two_retries():
+    ports = SimpleNamespace(tenant=uuid4(), plane=AsyncMock(side_effect=HTTPException(503)),
+                            room_access=AsyncMock(return_value=True))
+    body = Delivery(room="one", subscription=uuid4(), recipient=ACTOR, eventId="a", event={})
+    with pytest.raises(HTTPException) as caught:
+        asyncio.run(room_call(ports, "receive", ACTOR, body))
+    assert caught.value.status_code == 503
+    assert ports.plane.await_count == ports.room_access.await_count == 3
+    assert all(call == ports.plane.await_args for call in ports.plane.await_args_list)
