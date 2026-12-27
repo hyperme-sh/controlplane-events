@@ -8,7 +8,7 @@ Run `bash scripts/check.sh` for source, wheel, and source-distribution checks. K
 
 Migration coordination and supporting documentation live in the internal hypermesh-docs repository; describe durable development behavior in this repo's `docs/`.
 
-Container publication and the `0.1` runtime admission flow are documented in `docs/releasing.md` and `docs/publication/README.md`.
+Automatic Events and Archive publication are documented in `docs/releasing.md` and `docs/publication/README.md`.
 
 ## Component dependencies
 
@@ -16,4 +16,4 @@ Components never call, pin, or import workflows or code from their parent/consum
 
 ## Azure runtime publication
 
-Publish the approved runtime version tag with the repository-scoped Writer. Verify the digest that the version tag resolves to after publication.
+Publish the approved runtime version tag with the repository-scoped Writer. Digest checks are diagnostic only.
