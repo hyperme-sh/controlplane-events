@@ -127,7 +127,7 @@ jobs:
           fi
 
   archive:
-    needs: publish
+    needs: [build, publish]
     permissions:
       contents: read
       packages: read
@@ -135,3 +135,4 @@ jobs:
     uses: ./.github/workflows/publish-azure-runtime.yml
     with:
       version: ${{ needs.publish.outputs.version }}
+      artifact_id: ${{ needs.build.outputs.artifact_id }}

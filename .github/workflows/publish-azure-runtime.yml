@@ -2,6 +2,9 @@ name: Mirror the Archive runtime
 on:
   workflow_call:
     inputs:
+      artifact_id:
+        type: string
+        required: true
       version:
         type: string
         required: true
@@ -19,6 +22,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VERSION_TAG: ${{ inputs.version }}
     steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ inputs.artifact_id }}
+          path: ${{ runner.temp }}/archive-runtime
       - name: Scope the Azure CLI configuration to this job
         shell: bash
         run: printf 'AZURE_CONFIG_DIR=%s/archive-release-azure-${{ github.run_id }}-${{ github.run_attempt }}\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
@@ -50,13 +57,12 @@ jobs:
           [[ "$ACR_NAME" =~ ^[a-z0-9]{5,50}$ ]]
           registry="$ACR_NAME"
           server="$registry.azurecr.io"
-          source="ghcr.io/hyperme-sh/controlplane-events/runtime"
+          source="docker-archive:$RUNNER_TEMP/archive-runtime/image.tar"
           repository=archive
           target="$server/$repository:$VERSION_TAG"
           export DOCKER_CONFIG
           DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/archive-release-docker.XXXXXX")
           trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
-          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           refresh=$(az account get-access-token --resource https://containerregistry.azure.net --query accessToken -o tsv |
             tr -d '\r\n' | curl --disable -fsS --max-time 30 "https://$server/oauth2/exchange" \
               --data 'grant_type=access_token' --data-urlencode "tenant=$ACR_TENANT" \
@@ -70,10 +76,10 @@ jobs:
               cat "$DOCKER_CONFIG/error" >&2
               exit 1
             }
-            skopeo copy --authfile "$auth" "docker://$source:$VERSION_TAG" "docker://$target"
+            skopeo copy --authfile "$auth" "$source" "docker://$target"
           fi
           if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]; then
-            skopeo copy --authfile "$auth" "docker://$target" "docker://$server/$repository:latest"
+            skopeo copy --authfile "$auth" "$source" "docker://$server/$repository:latest"
           fi
       - name: Clean up Azure configuration
         if: always()
