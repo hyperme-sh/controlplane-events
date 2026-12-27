@@ -3,34 +3,18 @@
 import importlib.util
 from pathlib import Path
 
-import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("test_version", ROOT / "scripts/next_test_version.py")
+SPEC = importlib.util.spec_from_file_location("test_version", ROOT / "scripts/publish_runtime.py")
 version = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(version)
 REVISION = "a" * 40
 OTHER = "b" * 40
 
 
-@pytest.mark.parametrize(
-    ("tags", "expected"),
-    [
-        ([], "v0.1.0"),
-        ([("v0.1.9", OTHER), ("v0.1.10", OTHER), ("v0.2.42", OTHER)], "v0.1.11"),
-        ([("test-v0.1.3", REVISION), ("v0.1.4", OTHER)], "v0.1.3"),
-        ([("v0.1.3", REVISION), ("test-v0.1.4", OTHER)], "v0.1.5"),
-        ([("v0.1.5-test", OTHER), ("v0.1.05", OTHER), ("test", OTHER)], "v0.1.0"),
-    ],
-)
-def test_patch_selection_is_scoped_and_idempotent(tags, expected):
-    assert version.next_version("0.1.2", REVISION, tags) == expected
-
-
-@pytest.mark.parametrize("package_version", ["0.1", "v0.1.2", "0.1.2-rc"])
-def test_package_version_must_be_stable(package_version):
-    with pytest.raises(ValueError, match="Expected a stable package version"):
-        version.next_version(package_version, REVISION, [])
+def test_historical_test_tags_occupy_patches_without_becoming_releases():
+    tags = [("test-v0.1.7", REVISION), ("v0.1.4", OTHER)]
+    assert version.choose_tag("0.1.0", REVISION, tags) == ("v0.1.8", False)
 
 
 def test_only_main_publishes_the_checked_image():
@@ -46,16 +30,11 @@ def test_only_main_publishes_the_checked_image():
     assert "contents: read" in build and "contents: write" not in build
     assert "needs: build" in publish and "contents: write" in publish
     assert "scripts/check.sh" not in publish
-    assert "needs.build.outputs.image_id" in publish
     assert "needs.build.outputs.image_ref" in publish
-    assert "artifact-ids: ${{ needs.build.outputs.artifact_id }}" in publish
-    assert publish.index("docker load") < publish.index("bash scripts/publish-test-runtime.sh")
-    script = (ROOT / "scripts/publish-test-runtime.sh").read_text()
-    assert 'git_tag="test-$tag"' in script
-    assert 'ghcr.io/hyperme-sh/controlplane-events/runtime-test' in script
-    for reference in ('$acr_version', '$ghcr:latest', '$acr:latest'):
-        assert f'$(digest "{reference}")' in script
-    assert "repository_dispatch" not in workflow
-    assert '.config.digest == $checked' in script
-    assert script.index('docker pull "$source_image"') < script.index('copy "$source_image" "$acr_version"')
-    assert 'copy "$acr@$source_digest" "$acr:latest"' in script
+    assert "needs.publish.outputs.version" in publish
+    assert "uses: ./.github/workflows/publish-azure-runtime.yml" in publish
+    archive = (ROOT / ".github/workflows/publish-azure-runtime.yml").read_text()
+    assert "workflow_dispatch" not in archive
+    assert "repository=archive" in archive
+    assert "ARCHIVE_AZURE_CLIENT_ID" in archive
+    assert "EVENTS_TEST_ACR_CLIENT_ID" not in archive

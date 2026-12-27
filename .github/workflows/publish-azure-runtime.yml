@@ -1,43 +1,14 @@
-name: Publish the protected Archive runtime to Azure
-
+name: Mirror the Archive runtime
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
       version:
-        description: Exact authorized stable release tag
-        required: true
         type: string
-
+        required: true
 permissions: {}
-concurrency:
-  group: archive-azure-release
-  cancel-in-progress: false
-
 jobs:
-  qualify:
-    if: github.repository == 'hyperme-sh/controlplane-events' && github.ref == 'refs/heads/main'
-    runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-    outputs:
-      digest: ${{ steps.receipt.outputs.digest }}
-      revision: ${{ steps.receipt.outputs.revision }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Find the stable publisher receipt for the authorized version
-        id: receipt
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-        run: python3 scripts/resolve_stable_publication.py "$VERSION" >> "$GITHUB_OUTPUT"
-
   publish:
-    needs: qualify
-    if: github.repository == 'hyperme-sh/controlplane-events' && github.ref == 'refs/heads/main'
+    if: github.repository == 'hyperme-sh/controlplane-events' && github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ${{ github.event.repository.private && fromJSON('["self-hosted", "linux", "x64", "debrunner"]') || 'ubuntu-24.04' }}
     timeout-minutes: 20
     permissions:
@@ -50,7 +21,7 @@ jobs:
     steps:
       - name: Scope the Azure CLI configuration to this job
         shell: bash
-        run: printf 'AZURE_CONFIG_DIR=%s/archive-release-azure\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+        run: printf 'AZURE_CONFIG_DIR=%s/archive-release-azure-${{ github.run_id }}-${{ github.run_attempt }}\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       - name: Sign in to Azure with the environment's federated identity
         env:
@@ -68,19 +39,13 @@ jobs:
             --federated-token "$token" --allow-no-subscriptions --output none
           unset token
 
-      - name: Copy the qualified image without rebuilding and verify the tag
+      - name: Mirror the Events version to Archive
         env:
-          DIGEST: ${{ needs.qualify.outputs.digest }}
-          SOURCE_REVISION: ${{ needs.qualify.outputs.revision }}
           ACR_NAME: ${{ vars.ACR_NAME }}
           ACR_TENANT: ${{ vars.ARCHIVE_AZURE_TENANT_ID }}
-        shell: bash
         run: |
           set -euo pipefail
-          [[ "$VERSION_TAG" =~ ^v0\.1\.(0|[1-9][0-9]*)$ ]]
-          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
-          [[ "$SOURCE_REVISION" =~ ^[a-f0-9]{40}$ ]]
-          [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2F$VERSION_TAG" --jq .sha)" == "$SOURCE_REVISION" ]]
+          [[ "$VERSION_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           : "${ACR_NAME:?}"
           [[ "$ACR_NAME" =~ ^[a-z0-9]{5,50}$ ]]
           registry="$ACR_NAME"
@@ -98,32 +63,21 @@ jobs:
               --data-urlencode "service=$server" --data-urlencode 'access_token@-' | jq -er .refresh_token)
           printf '%s' "$refresh" |
             docker login "$server" --username 00000000-0000-0000-0000-000000000000 --password-stdin
-          metadata_token=$(printf '%s' "$refresh" | curl --disable -fsS --max-time 30 "https://$server/oauth2/token" \
-            --data 'grant_type=refresh_token' --data-urlencode "service=$server" \
-            --data-urlencode "scope=repository:$repository:metadata_read,metadata_write" \
-            --data-urlencode 'refresh_token@-' | jq -er .access_token)
           unset refresh
-          metadata() {
-            printf 'header = "Authorization: Bearer %s"\n' "$metadata_token" |
-              curl --disable -fsS --max-time 30 --config - "$@"
-          }
-          manifest_digest() {
-            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' | jq -er .digest
-          }
-          test "$(manifest_digest "$source:$VERSION_TAG")" = "$DIGEST"
-          if docker manifest inspect "$target" >/dev/null 2>"$DOCKER_CONFIG/lookup.err"; then
-            test "$(manifest_digest "$target")" = "$DIGEST"
-          elif [[ "$(cat "$DOCKER_CONFIG/lookup.err")" == "no such manifest: $target" ||
-                    "$(cat "$DOCKER_CONFIG/lookup.err")" == "manifest unknown" ]]; then
-            docker buildx imagetools create --prefer-index=false --tag "$target" "$source@$DIGEST"
-          else
-            cat "$DOCKER_CONFIG/lookup.err" >&2
-            exit 1
+          auth="$DOCKER_CONFIG/config.json"
+          if ! skopeo inspect --authfile "$auth" --raw "docker://$target" >/dev/null 2>"$DOCKER_CONFIG/error"; then
+            grep -Eiq 'manifest unknown|name unknown|MANIFEST_UNKNOWN|NAME_UNKNOWN' "$DOCKER_CONFIG/error" || {
+              cat "$DOCKER_CONFIG/error" >&2
+              exit 1
+            }
+            skopeo copy --authfile "$auth" "docker://$source:$VERSION_TAG" "docker://$target"
           fi
-          test "$(manifest_digest "$target")" = "$DIGEST"
-          tag_url="https://$server/acr/v1/$repository/_tags/$VERSION_TAG?api-version=2021-07-01"
-          manifest_url="https://$server/acr/v1/$repository/_manifests/$DIGEST?api-version=2021-07-01"
-          metadata "$tag_url" | jq -e --arg digest "$DIGEST" '.tag | .digest == $digest' >/dev/null
-          metadata "$manifest_url" | jq -e --arg digest "$DIGEST" '.manifest | .digest == $digest' >/dev/null
-          unset metadata_token
-          printf 'Verified %s at %s\n' "$target" "$DIGEST" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" == "$GITHUB_SHA" ]]; then
+            skopeo copy --authfile "$auth" "docker://$target" "docker://$server/$repository:latest"
+          fi
+      - name: Clean up Azure configuration
+        if: always()
+        run: |
+          if [[ "$AZURE_CONFIG_DIR" == "$RUNNER_TEMP"/archive-release-azure-* ]]; then
+            rm -rf -- "$AZURE_CONFIG_DIR"
+          fi

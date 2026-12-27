@@ -1,12 +1,14 @@
-# Releasing controlplane-events
+# Publishing Events and Archive
 
-The standalone Events container serves the HTTP inbox. Main qualification builds the image from the verified wheel and advances the moving `:latest` tag (plus immutable `sha-$GITHUB_SHA`). Production uses a versioned OCI image.
+Main builds the Events runtime once. The publisher reserves a Git patch tag on
+the package line and writes the version to GHCR runtime-test and runtime and
+to the controlplane-events repository in ACR. Historical test tags occupy
+patch numbers. The Archive job copies the same GHCR runtime tag into the
+archive repository using its separate Azure identity. Both jobs advance
+latest only for the current main revision. Neither needs a previous run or a
+digest comparison. Infra selects version tags independently.
 
-The `0.1` runtime tag admission verifies the package version and whole-wheel digest from the tag build. The stable publisher checks that admission and the exact main publication run. It checks the selected manifest digest, source revision, version, and wheel digest before copying the qualified image to the version tag. The stable operation leaves the existing package release records and moving `:latest` tag in place.
 
-Public container publication and the remaining Apache repositories are tracked in [FyberLabs/infra#993](https://github.com/FyberLabs/infra/issues/993).
-
-## Azure registry configuration
 
 Set `ACR_NAME` as a GitHub Actions repository variable
 before publishing. Use the registry name alone, without `.azurecr.io` or an image
