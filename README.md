@@ -35,7 +35,7 @@ python3.13 -m pip install \
   https://github.com/hyperme-sh/controlplane-events/releases/download/v0.24.0/controlplane_events-0.24.0-py3-none-any.whl
 ```
 
-The examples in this README match the source in this repository, whose package version is `0.1.2`. Run them from a checkout so the import matches the files you are reading:
+The examples in this README match the source in this repository, whose package version is `0.1.13`. Run them from a checkout so the import matches the files you are reading:
 
 ```sh
 git clone https://github.com/hyperme-sh/controlplane-events.git
@@ -203,6 +203,7 @@ lease state; events only wake reconciliation.
 | `aiuditor.envelope.recorded.v3` | `aiuditor` | reserved | `aiuditor.envelope.recorded.v3.json` |
 | `aiuditor.policy.created.v1` | `aiuditor` | existing | `aiuditor.policy.created.v1.json` |
 | `aiuditor.policy.deleted.v1` | `aiuditor` | existing | `aiuditor.policy.deleted.v1.json` |
+| `aiuditor.review.rules_only.v1` | `aiuditor` | existing | `aiuditor.review.rules_only.v1.json` |
 | `aiuditor.suite.member.recorded.v1` | `aiuditor` | existing | `aiuditor.suite.member.recorded.v1.json` |
 | `allocation.ended.v1` | `hypermesh` | reserved | `allocation.ended.v1.json` |
 | `allocation.requested.v1` | `hypermesh` | reserved | `allocation.requested.v1.json` |

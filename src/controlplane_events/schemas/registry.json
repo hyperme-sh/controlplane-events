@@ -149,6 +149,11 @@
       "schema": "aiuditor.policy.deleted.v1.json",
       "status": "existing"
     },
+    "aiuditor.review.rules_only.v1": {
+      "owner": "aiuditor",
+      "schema": "aiuditor.review.rules_only.v1.json",
+      "status": "existing"
+    },
     "aiuditor.suite.member.recorded.v1": {
       "owner": "aiuditor",
       "schema": "aiuditor.suite.member.recorded.v1.json",
