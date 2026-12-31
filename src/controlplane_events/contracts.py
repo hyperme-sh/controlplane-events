@@ -89,6 +89,17 @@ def validate_event_payload(event_type: str, payload: dict[str, Any]) -> None:
         ACCOUNTING_MODELS[event_type].model_validate(payload)
 
 
+def envelope_payload_tenant_id(payload: dict[str, Any]) -> Any:
+    """Tenant id carried on the wire payload, including nested subject.tenant_id."""
+    tenant_id = payload.get("tenant_id")
+    if tenant_id is not None:
+        return tenant_id
+    subject = payload.get("subject")
+    if isinstance(subject, dict):
+        return subject.get("tenant_id")
+    return None
+
+
 def validate_event_envelope(envelope: ControlPlaneEventEnvelope, *, topic: str = CONTROLPLANE_EVENTS_V1) -> None:
     """Validate payload and tenant identity for a known event on the shared topic."""
     if topic != CONTROLPLANE_EVENTS_V1:
@@ -98,6 +109,8 @@ def validate_event_envelope(envelope: ControlPlaneEventEnvelope, *, topic: str =
     if envelope.event_type in ACCOUNTING_MODELS:
         if envelope.event_id != envelope.payload['event_id']:
             raise ValueError('accounting envelope event_id must match payload')
-    tenant_id = envelope.payload.get('tenant_id')
-    if tenant_id is not None and str(envelope.tenant_id) != str(tenant_id):
+    payload_tenant_id = envelope_payload_tenant_id(envelope.payload)
+    if payload_tenant_id is not None and (
+        envelope.tenant_id is None or str(envelope.tenant_id) != str(payload_tenant_id)
+    ):
         raise ValueError('event payload tenant does not match envelope tenant')

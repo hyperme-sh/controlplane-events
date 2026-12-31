@@ -30,6 +30,16 @@ def test_payment_consumer_contract_rejects_bad_fields_and_tenant_mismatch():
     with pytest.raises(KeyError):
         event_schema('payment.succeeded.v99')
 
+def test_envelope_payload_tenant_id_prefers_top_level_and_ignores_string_subject():
+    from controlplane_events.contracts import envelope_payload_tenant_id
+
+    top = str(uuid.uuid4())
+    nested = str(uuid.uuid4())
+    assert envelope_payload_tenant_id({"tenant_id": top, "subject": {"tenant_id": nested}}) == top
+    assert envelope_payload_tenant_id({"subject": {"tenant_id": nested}}) == nested
+    assert envelope_payload_tenant_id({"subject": "auth-subject"}) is None
+
+
 def test_registry_reads_are_not_mutable_shared_state():
     registry = event_contracts()
     registry['events'].clear()
