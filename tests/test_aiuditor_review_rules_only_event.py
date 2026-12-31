@@ -50,6 +50,26 @@ def test_owner_and_valid_payload():
     validate_event_payload(EVENT, {**payload, "triggered_categories": []})
 
 
+def test_envelope_rejects_subject_tenant_mismatch():
+    payload = sample_payload()
+    subject_tenant = uuid.UUID(payload["subject"]["tenant_id"])
+    envelope = ControlPlaneEventEnvelope(
+        service="aiuditor",
+        event_type=EVENT,
+        tenant_id=uuid.uuid4(),
+        payload=payload,
+    )
+    with pytest.raises(ValueError, match="tenant"):
+        validate_event_envelope(envelope)
+    envelope = ControlPlaneEventEnvelope(
+        service="aiuditor",
+        event_type=EVENT,
+        tenant_id=subject_tenant,
+        payload=payload,
+    )
+    validate_event_envelope(envelope)
+
+
 @pytest.mark.parametrize("outcome", ["deny", "allow_flagged"])
 def test_outcome_values(outcome: str):
     validate_event_payload(EVENT, sample_payload(outcome=outcome))
@@ -72,3 +92,10 @@ def test_outcome_values(outcome: str):
 def test_rejects_invalid_fields(change: dict):
     with pytest.raises(ValidationError):
         validate_event_payload(EVENT, sample_payload() | change)
+
+
+def test_requires_triggered_categories():
+    payload = sample_payload()
+    del payload["triggered_categories"]
+    with pytest.raises(ValidationError):
+        validate_event_payload(EVENT, payload)
