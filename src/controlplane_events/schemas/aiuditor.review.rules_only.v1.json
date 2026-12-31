@@ -152,6 +152,7 @@
     "heuristic_version",
     "model_config_version",
     "outcome",
+    "triggered_categories",
     "occurred_at",
     "subject"
   ],
