@@ -260,6 +260,8 @@ lease state; events only wake reconciliation.
 
 ## Develop and test
 
+The HTTP extra and owner tests require `psycopg[binary]>=3.3.11`. When updating the lock, keep both psycopg notice supplements in sync with the installed distributions.
+
 Development uses Python 3.13+ and the locked dependencies. CI installs [uv](https://docs.astral.sh/uv/) 0.11.26.
 
 Package checks run from source, from the installed wheel in a fresh environment, and from a wheel rebuilt from the source distribution. Both wheels must contain the same runtime and schema bytes as the checkout. The package check uses only the checkout and the lockfile:
